@@ -4,7 +4,8 @@ import { tellsLists, tellsMachines, Told } from './listEvents';
 import { ARCHIVE_KINDS, archiveRemoves } from './lifecycle';
 import { saysMachine } from './machines';
 import { sessionAgentBody, takesSessionAgent } from './sessionAgent';
-import { hasIntegrations, IntegrationsApi, integrationsApi } from './integrations';
+import { type AutomationsApi, automationsApi, hasAutomations } from './automations';
+import { type Ask, hasIntegrations, IntegrationsApi, integrationsApi } from './integrations';
 import { ApiKey, apiKeysOf, CostRow, KeyMade, KeyPolicy, KeyRequest, MadeKey, takesCosts, takesKeyPolicy } from './apiKeys';
 import { AgentCreate, AgentPackage, CatalogPackage, catalogOf, packageOf, packagesOf, PackageSummary } from './packages';
 import { opensOwnWorkspace, sessionStartBody } from './sessionStart';
@@ -710,17 +711,24 @@ export class LiveDataSource implements DataSource {
   // have the routes in this form, by its OpenAPI description.
   async integrations(): Promise<IntegrationsApi | null> {
     const { openapi } = await this.describe();
-    if (!hasIntegrations(openapi)) return null;
-    return integrationsApi(async (method, path, body) => {
-      const res = await this.request(`${this.baseUrl}${path}`, {
-        method,
-        headers: body === undefined ? this.headers() : { ...this.headers(), 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
-      return res.status === 204 ? undefined : res.json();
-    });
+    return hasIntegrations(openapi) ? integrationsApi(this.ask) : null;
   }
+
+  // The automations (data/automations.ts); null when the service has none.
+  async automations(): Promise<AutomationsApi | null> {
+    const { openapi } = await this.describe();
+    return hasAutomations(openapi) ? automationsApi(this.ask) : null;
+  }
+
+  private ask: Ask = async (method, path, body) => {
+    const res = await this.request(`${this.baseUrl}${path}`, {
+      method,
+      headers: body === undefined ? this.headers() : { ...this.headers(), 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
+    return res.status === 204 ? undefined : res.json();
+  };
 
   // Whether keys hold lines that change, and whether costs are summed
   // (data/apiKeys.ts), by the description.

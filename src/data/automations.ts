@@ -1,0 +1,376 @@
+// Automations (/api/v0/automations, 0.7.6): a written file of steps that runs
+// when it is called, on a schedule, or when an agent's turn ends. The cockpit
+// adds one from its file or a package, runs it, reads its runs, stops one and
+// removes it. A schedule's next time and what was skipped are on the
+// automation's ons (GET /api/v0/ons). The types are the parts of the replies it
+// shows. A key reads only what it may: an on, a name or a list can be missing.
+import { clip } from '../utils/format';
+import type { KeyPolicy } from './apiKeys';
+import type { Ask } from './integrations';
+
+export interface Starts {
+  schedule?: { every?: string; cron?: string; timezone?: string };
+  event?: { event: string; filter?: { agent?: string; session?: string; origin?: { automation: string } } };
+  call?: object;
+}
+
+export interface AutomationFacts {
+  name: string;
+  version: number;
+  title: string;
+  summary: string;
+  on?: Starts | null;
+  added: string;
+}
+
+export interface AutomationInput {
+  type?: string;
+  description?: string;
+  enum?: string[];
+  default?: unknown;
+}
+
+export interface AutomationInputs {
+  properties?: Record<string, AutomationInput>;
+  required?: string[];
+}
+
+export interface AutomationStep {
+  id: string;
+  uses: string;
+  with?: Record<string, unknown>;
+  // Absent: the step written before it. []: none.
+  needs?: string[];
+  keep_session?: boolean;
+}
+
+export interface AutomationFile {
+  package: string;
+  version: number;
+  title?: string;
+  description?: string;
+  inputs?: AutomationInputs;
+  on?: Starts | null;
+  steps?: AutomationStep[];
+}
+
+export interface AutomationView {
+  id: string;
+  added: string;
+  package: AutomationFile;
+  with?: Record<string, unknown>;
+  // The id of its own key, when a schedule or an event starts it.
+  key?: string;
+}
+
+export interface RunFacts {
+  id: string;
+  automation: string;
+  // working, completed, failed or canceled.
+  state: string;
+  error?: string;
+  failed_step?: string;
+  started: string;
+  ended?: string;
+  // What started it. In one run's answer; the list does not say it (0.7.6).
+  trigger?: string;
+}
+
+export interface RunStep {
+  id: string;
+  uses: string;
+  // waiting, or as a run's.
+  state: string;
+  session?: string;
+  // The run of another automation it started.
+  run?: string;
+  result?: string;
+  error?: string;
+}
+
+export interface RunView extends RunFacts {
+  // The session of the turn that started it.
+  session?: string;
+  due?: string;
+  event?: { session?: string; agent?: string };
+  caller?: { run: string; step: string };
+  steps: RunStep[];
+  outputs?: Record<string, unknown>;
+}
+
+export interface RunPage {
+  runs: RunFacts[];
+  // There are older ones.
+  more: boolean;
+}
+
+// An on that starts an automation, as GET /api/v0/ons lists it.
+export interface AutomationOn {
+  automation?: string;
+  filter?: { agent?: string; session?: string; automation?: string };
+  due?: string;
+  skipped?: { due?: string; reason: string; error?: string; times?: number };
+}
+
+// What is added: a file as text, or a package by its name.
+export interface AutomationSource {
+  file?: string;
+  from?: { package: string };
+  with?: Record<string, unknown>;
+}
+
+interface PlanNeed {
+  name: string;
+  // Absent when the key may not know.
+  met?: boolean;
+}
+
+// The answer to a dry run.
+export interface AutomationPlan {
+  valid: boolean;
+  field?: string;
+  error?: string;
+  steps?: string[];
+  agents?: PlanNeed[];
+  integrations?: PlanNeed[];
+  key?: string;
+  lines?: KeyPolicy;
+}
+
+export interface AutomationsApi {
+  list: () => Promise<AutomationFacts[]>;
+  one: (name: string) => Promise<AutomationView>;
+  // The newest runs, of one automation or of all.
+  runs: (limit: number, name?: string) => Promise<RunPage>;
+  run: (id: string) => Promise<RunView>;
+  ons: () => Promise<AutomationOn[]>;
+  // Whether a key has ended. Rejects when this one may not know.
+  keyEnded: (id: string) => Promise<boolean>;
+  // key: the same press sent again starts no second run.
+  start: (name: string, inputs: Record<string, unknown>, key: string) => Promise<string>;
+  stop: (run: string) => Promise<void>;
+  remove: (name: string) => Promise<void>;
+  check: (of: AutomationSource) => Promise<AutomationPlan>;
+  add: (of: AutomationSource) => Promise<AutomationView>;
+  packages: () => Promise<{ package: string; title?: string }[]>;
+  packageInputs: (name: string) => Promise<AutomationInputs | undefined>;
+}
+
+const BASE = '/api/v0/automations';
+// The most runs one read answers.
+export const MOST_RUNS = 1000;
+
+// Whether the service has automations, by its OpenAPI description.
+export function hasAutomations(openapi: unknown): boolean {
+  const p = (openapi as { paths?: Record<string, Record<string, unknown>> } | null)?.paths;
+  return !!(p?.[BASE]?.get && p[BASE].post && p[`${BASE}/{id}`]?.get && p[`${BASE}/runs/{id}`]?.get);
+}
+
+export function automationsApi(ask: Ask): AutomationsApi {
+  const at = (name: string) => `${BASE}/${encodeURIComponent(name)}`;
+  const runAt = (id: string) => `${BASE}/runs/${encodeURIComponent(id)}`;
+  return {
+    list: async () => ((await ask('GET', BASE)) as { automations?: AutomationFacts[] }).automations ?? [],
+    one: async (name) => (await ask('GET', at(name))) as AutomationView,
+    runs: async (limit, name) => {
+      const r = (await ask('GET', `${BASE}/runs?limit=${limit}${name ? `&automation=${encodeURIComponent(name)}` : ''}`)) as { runs?: RunFacts[]; next_before?: number | null };
+      return { runs: r.runs ?? [], more: r.next_before != null };
+    },
+    run: async (id) => (await ask('GET', runAt(id))) as RunView,
+    ons: async () => ((await ask('GET', '/api/v0/ons')) as { ons?: AutomationOn[] }).ons ?? [],
+    keyEnded: async (id) => {
+      try {
+        await ask('GET', `/api/v0/keys/${encodeURIComponent(id)}`);
+        return false;
+      } catch (e) {
+        if ((e as { status?: number }).status === 404) return true;
+        throw e;
+      }
+    },
+    start: async (name, inputs, key) => ((await ask('POST', `${at(name)}/runs`, { inputs, idempotency_key: key })) as { run: string }).run,
+    stop: async (run) => void (await ask('POST', `${runAt(run)}/stop`)),
+    remove: async (name) => void (await ask('DELETE', at(name))),
+    check: async (of) => (await ask('POST', BASE, { ...of, dry_run: true })) as AutomationPlan,
+    add: async (of) => (await ask('POST', BASE, of)) as AutomationView,
+    packages: async () => ((await ask('GET', '/api/v0/packages?kind=automation')) as { packages?: { package: string; title?: string }[] }).packages ?? [],
+    packageInputs: async (name) => ((await ask('GET', `/api/v0/packages/automation/${encodeURIComponent(name)}`)) as AutomationFile).inputs,
+  };
+}
+
+// The inputs a file being typed says it takes. None while it cannot be read:
+// the service's check says why.
+export async function inputsOfFile(text: string): Promise<AutomationInputs | undefined> {
+  const { parse } = await import('yaml');
+  try {
+    const inputs = (parse(text, { logLevel: 'silent', maxAliasCount: 0 }) as AutomationFile | null)?.inputs;
+    const props = inputs?.properties;
+    if (!props || typeof props !== 'object') return undefined;
+    // While it is typed, any part can be of any shape yet.
+    return {
+      properties: Object.fromEntries(
+        Object.entries(props).map(([k, p]) => [k, p && typeof p === 'object' ? { ...p, enum: Array.isArray(p.enum) ? p.enum.map(String) : undefined, description: typeof p.description === 'string' ? p.description : undefined } : {}]),
+      ),
+      required: Array.isArray(inputs.required) ? inputs.required : [],
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+// What was typed in the fields of inputs, by name, as the values to send: an
+// empty field is one left out, and takes its value from given or its default. A
+// switch always shows a value, so with neither it is sent as it shows, off. What
+// is not of its input's type goes as typed, and the service says so.
+export function inputValues(inputs: AutomationInputs | undefined, typed: Record<string, string | boolean>, given: Record<string, unknown> = {}): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, p] of Object.entries(inputs?.properties ?? {})) {
+    const v = typed[name] ?? (p.type === 'boolean' && (given[name] ?? p.default) === undefined ? false : undefined);
+    if (v === undefined || (typeof v === 'string' && !v.trim())) continue;
+    if (typeof v === 'boolean' || !p.type || p.type === 'string') out[name] = v;
+    else {
+      try {
+        out[name] = JSON.parse(v);
+      } catch {
+        out[name] = v;
+      }
+    }
+  }
+  return out;
+}
+
+export const valueText = (v: unknown): string => (typeof v === 'string' ? v : (JSON.stringify(v) ?? ''));
+
+// An automation's name read as words, where only its name is known: gap_scan is
+// "Gap scan".
+export const nameWords = (name: string): string => {
+  const s = name.replaceAll('_', ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+// What a session, or a turn, that a step started is called: "Step scan of Gap
+// scan". undefined for any other origin.
+export const stepTitle = (o?: { kind: string; automation?: string; step?: string }): string | undefined =>
+  o?.kind === 'automation' && o.automation && o.step ? `Step ${o.step} of ${nameWords(o.automation)}` : undefined;
+
+const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+const UNITS: Record<string, string> = { m: 'minute', h: 'hour', d: 'day' };
+function everyWords(every: string): string {
+  const m = /^(\d+)([mhd])$/.exec(every);
+  if (!m) return `Every ${every}`;
+  return Number(m[1]) === 1 ? `Every ${UNITS[m[2]]}` : `Every ${Number(m[1])} ${UNITS[m[2]]}s`;
+}
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// A field that is numbers alone, as those numbers. null: any other shape.
+const numbers = (f: string, most: number): number[] | null => {
+  const all = f.split(',');
+  return all.every((x) => /^\d+$/.test(x) && Number(x) <= most) ? all.map(Number) : null;
+};
+const two = (n: number) => String(n).padStart(2, '0');
+
+// Five cron fields in words, for the shapes people write. Any other is shown as
+// it is written, never guessed at.
+export function cronWords(cron: string): string {
+  const as = `At cron ${cron}`;
+  const f = cron.trim().split(/\s+/);
+  if (f.length !== 5) return as;
+  const [min, hour, dom, month, dow] = f;
+  if (month !== '*') return as;
+  const mins = numbers(min, 59);
+  const hours = numbers(hour, 23);
+  if (dom === '*' && dow === '*' && hour === '*') {
+    const step = /^\*\/(\d+)$/.exec(min);
+    // Counted anew each hour, so only an even part of one is "every".
+    if (min === '*') return 'Every minute';
+    if (step && Number(step[1]) > 0 && 60 % Number(step[1]) === 0) return everyWords(`${Number(step[1])}m`);
+    return mins?.length === 1 ? `Every hour at ${two(mins[0])} past` : as;
+  }
+  if (!mins || !hours || mins.length > 1) return as;
+  const at = `at ${listed(hours.map((h) => `${two(h)}:${two(mins[0])}`))}`;
+  if (dom === '*' && dow === '*') return `Every day ${at}`;
+  if (dom === '*') {
+    if (dow === '1-5') return `Every weekday ${at}`;
+    const days = numbers(dow, 7);
+    return days ? `Every ${listed(days.map((d) => DAYS[d % 7]))} ${at}` : as;
+  }
+  const days = numbers(dom, 31);
+  return days && dow === '*' ? `On day ${listed(days.map(String))} of every month ${at}` : as;
+}
+
+const zoneWords = (zone?: string) => (zone ? `, ${zone.split('/').pop()!.replaceAll('_', ' ')}` : '');
+
+// What starts an automation, in words. of is its event's filter as its on has
+// it, with the inputs filled in; without it the file's own is read, where an
+// input is no name to show. undefined when nothing says.
+export function startsWords(on: Starts | null | undefined, of: AutomationOn['filter'], titleOf: (automation: string) => string, sessionOf: (id: string) => string | undefined): string | undefined {
+  const out: string[] = [];
+  const s = on?.schedule;
+  if (s?.cron) out.push(cronWords(s.cron) + zoneWords(s.timezone));
+  else if (s?.every) out.push(everyWords(s.every));
+  if (on?.event) {
+    const f = on.event.filter;
+    const known = (v?: string) => (v && !v.includes('{') ? v : undefined);
+    const agent = of?.agent ?? known(f?.agent);
+    const session = of?.session ?? f?.session;
+    const from = of?.automation ?? f?.origin?.automation;
+    const title = session && sessionOf(session);
+    out.push(
+      `When ${agent ?? (from ? 'an agent' : 'a turn')} finishes${from ? ` a step of ${titleOf(from)}` : ''}${session ? (title ? ` in “${title}”` : ' in one session') : ''}`,
+    );
+  }
+  if (on?.call) out.push('When called');
+  if (!out.length) return undefined;
+  return out.map((w, i) => (i ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(', or ');
+}
+
+const SKIPS: Record<string, string> = {
+  missed: 'AgentBus was away when it was due',
+  overlap: 'its run before had not ended',
+  circle: 'the turn that ended was work of its own',
+};
+// Why its last start was skipped, in words.
+export function skipWords(s: NonNullable<AutomationOn['skipped']>): string {
+  const why = SKIPS[s.reason] ?? (s.error || s.reason);
+  return (s.times ?? 1) > 1 ? `${why} (${s.times} times in a row)` : why;
+}
+
+// A text of the file with its references in words. An input is its value when
+// that is known.
+function plain(v: unknown, given: Record<string, unknown>): string {
+  return valueText(v)
+    .replace(/\{(inputs|steps|event)\.([a-z0-9_]+)(?:\.([a-z0-9_]+))?\}/g, (_all, of: string, name: string, field?: string) => {
+      if (of === 'inputs') return given[name] === undefined ? `[input ${name}]` : valueText(given[name]);
+      return of === 'steps' ? `[${field ?? 'result'} of ${name}]` : `[${name} that finished]`;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// What a step does, on one line.
+export function stepWords(s: AutomationStep, given: Record<string, unknown>): string {
+  const w = s.with ?? {};
+  const service = /^([a-z]+)\/(.+)$/.exec(s.uses);
+  if (service) return `Uses ${service[2]} of ${service[1]}`;
+  if (s.uses === 'ask_agent' && w.agent) return clip(`Asks ${plain(w.agent, given)}: ${plain(w.prompt ?? '', given)}`, 400);
+  if (s.uses === 'run_automation' && w.name) return `Runs ${nameWords(plain(w.name, given))}`;
+  if (s.uses === 'call_api') return `Calls ${plain(w.method ?? '', given)} ${plain(w.path ?? '', given)}`;
+  return `Uses ${s.uses}`;
+}
+
+// What step i waits for.
+export function waitWords(steps: AutomationStep[], i: number): string {
+  const needs = steps[i].needs ?? (i > 0 ? [steps[i - 1].id] : []);
+  return needs.length ? `After ${listed(needs)}` : 'At once';
+}
+
+// The inputs an automation runs with when a call gives none: those given as it
+// was added, over its defaults.
+export function givenInputs(v: Pick<AutomationView, 'package' | 'with'>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, p] of Object.entries(v.package.inputs?.properties ?? {})) {
+    const x = v.with?.[name] ?? p.default;
+    if (x !== undefined) out[name] = x;
+  }
+  return out;
+}

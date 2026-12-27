@@ -45,6 +45,17 @@ describe('both dialogs', () => {
     expect(rules('.agent-new').at(-1)!).toContain('max-height: calc(100dvh - 0.75rem - max(0.75rem, 3vh))');
   });
 
+  it('fit the window by the one rule of every dialog, with the buttons in view', () => {
+    const all = rules('.new-dialog').join(';');
+    expect(all).toContain('max-height: calc(100dvh - 1.5rem)');
+    expect(all).toMatch(/overflow-y:\s*auto/);
+    expect(rules('.new-dialog > .nd-foot').join(';')).toMatch(/position:\s*sticky/);
+    expect(rules('.new-dialog > .nd-actions').join(';')).toMatch(/position:\s*sticky/);
+    // No dialog says its own, but New agent, which hangs lower.
+    const own = [...css.matchAll(/([^{}\n]*)\{([^}]*max-height:[^}]*100dvh[^}]*)\}/g)].map((m) => m[1].trim());
+    expect(own).toEqual(['.new-dialog', '.agent-new']);
+  });
+
   it('draw "(optional)" plain, not in the label’s bold', () => {
     expect(rules('.new-dialog .field-optional').at(-1)!).toMatch(/font-weight:\s*400/);
   });

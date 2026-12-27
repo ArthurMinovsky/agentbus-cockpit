@@ -47,6 +47,18 @@ describe("a workspace's task on the Runners page", () => {
     expect(task('ws_f')).toBeUndefined();
   });
 
+  it('a step of an automation counts as asked for: named by the session above it, or by its step, never its prompt', () => {
+    const origin = { kind: 'automation' as const, automation: 'gap_scan', run: 'ar_1', step: 'scan' };
+    const task = workspaceTasks([
+      s('s1', 'Fix the login page', 'ws_a'),
+      s('s2', REVIEW, 'ws_a', { origin }),
+      s('s3', REVIEW, 'ws_b', { origin: { ...origin, session: 's1', turn: 't1' } }),
+      s('s4', REVIEW, 'ws_c', { origin }),
+      s('s5', REVIEW, 'ws_d', { origin: { kind: 'asked', session: 's4', turn: 't4' } }),
+    ]);
+    expect(['ws_a', 'ws_b', 'ws_c', 'ws_d'].map(task)).toEqual(['Fix the login page', 'Fix the login page', 'Step scan of Gap scan', 'Step scan of Gap scan']);
+  });
+
   it('several sessions of the person in one workspace are listed once each', () => {
     const task = workspaceTasks([s('s1', 'Fix it', 'ws_d'), s('s2', 'Then ship it', 'ws_d'), s('s3', 'Fix it', 'ws_d')]);
     expect(task('ws_d')).toBe('Fix it, Then ship it');

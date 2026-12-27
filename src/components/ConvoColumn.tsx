@@ -10,7 +10,7 @@ import { clip, formatCost, formatTokens, stateLabel, turnStateClass } from '../u
 import { Cost } from './Cost';
 import { folderLabel, sessionFolderRef, useFolders } from '../data/folders';
 import { LiveLine } from './LiveLine';
-import { doingLook, kindOf, nodeTitle, SHELL_HARNESS, toneOf, TreeNode, turnsBelow } from '../data/tree';
+import { doingLook, kindOf, nodeTitle, sessionTitle, SHELL_HARNESS, toneOf, TreeNode, turnsBelow } from '../data/tree';
 import { sessionAgent } from '../data/sessionAgent';
 import { MODE_WORD, modeRefused } from '../data/agentMode';
 import { bangLine, commandEnded, turnCommand } from '../data/commands';
@@ -29,6 +29,8 @@ import { ArchivedNote } from './ArchivedNote';
 import { agentTip } from './AgentsDialog';
 import { ConfirmDialog } from './Dialog';
 import { KeyLinks, Notice } from './Notice';
+import { nameWords, stepTitle } from '../data/automations';
+import { RunLink } from './RunLink';
 import { NO_FOLDER, PRODUCT, SESSION, SESSIONS, STATE } from '../words';
 import { formatDuration, formatWhen } from '../utils/format';
 import { commandsAfter } from '../data/shell';
@@ -325,7 +327,8 @@ const OpenSessionLink: React.FC<{ session: string; onOpen: (id: string) => void;
 // The line above a turn's message when the person did not type it: a
 // delivered result names the agent that did the work, and is a link to the
 // session it ran in, which is off the sessions list; a retry says it is one;
-// an asked turn says so, and is a link back to the session that asked.
+// an asked turn says so, and is a link back to the session that asked. A turn a
+// step of an automation started, and the result of a run, link to that run.
 const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: AgentBusNotice | null; agents?: SavedAgent[]; onOpenSession?: (id: string) => void }> = ({
   turn,
   notice,
@@ -337,6 +340,10 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
   const label =
     o?.kind === 'asked' ? (
       'Asked by another agent'
+    ) : o?.automation ? (
+      <RunLink run={o.run}>
+        {stepTitle(o) ?? `Result of ${nameWords(o.automation)}, sent by ${PRODUCT}`}
+      </RunLink>
     ) : !o ? (
       sentWords(notice, 'Retry')
     ) : (
@@ -347,7 +354,7 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
     );
   return (
     <div className="m-origin">
-      {o?.session && onOpenSession ? (
+      {o?.session && !o.automation && onOpenSession ? (
         <OpenSessionLink session={o.session} onOpen={onOpenSession}>
           {label}
         </OpenSessionLink>
@@ -1931,6 +1938,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                 {where.text}
               </span>
             )}
+            {stepTitle(session.origin) && <RunLink run={session.origin!.run}>{stepTitle(session.origin)}</RunLink>}
             {session.origin?.kind === 'asked' && session.origin.session && onOpenSession && crumbs.length === 0 && (
               <OpenSessionLink session={session.origin.session} onOpen={onOpenSession}>
                 Asked by another {SESSION}
@@ -2098,7 +2106,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             {(waits ?? []).map((n) => {
               const look = doingLook(n, now);
               const stop = turnsBelow(n);
-              const title = n.row.title || n.id;
+              const title = sessionTitle(n.row);
               // The kind pill names the session's agent on hover (Builder).
               const agentName = kindOf(n.row) === 'agent' ? nodeTitle(n.row, agents).name : undefined;
               return (
@@ -2116,7 +2124,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                       shortTitle(title)
                     )
                   }
-                  titleText={title}
+                  titleText={nodeTitle(n.row, agents).whole}
                   kindTitle={agentName}
                   word={look.word}
                   // How long its work has run; a queued or waiting one has none.

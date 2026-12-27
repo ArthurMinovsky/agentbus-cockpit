@@ -26,13 +26,17 @@ export interface ApiOrigin {
   agent?: string;
   // result: the message the delivered work answers (0.6.14).
   reply_to?: string;
+  // automation: the step that asked. result: the run it is of (0.7.6).
+  automation?: string;
+  run?: string;
+  step?: string;
 }
 
 // A turn's origin as the screens read it; a kind this cockpit does not know is
 // left out.
 export function turnOrigin(o: unknown): TurnOrigin | undefined {
   const a = o as ApiOrigin | undefined;
-  if (!a || typeof a !== 'object' || (a.kind !== 'asked' && a.kind !== 'result')) return undefined;
+  if (!a || typeof a !== 'object' || (a.kind !== 'asked' && a.kind !== 'result' && a.kind !== 'automation')) return undefined;
   return {
     kind: a.kind,
     session: a.session,
@@ -40,6 +44,7 @@ export function turnOrigin(o: unknown): TurnOrigin | undefined {
     turnKind: a.turn_kind ?? a.job_kind,
     agent: a.agent,
     ...(a.reply_to ? { replyTo: a.reply_to } : {}),
+    ...(a.automation ? { automation: a.automation, run: a.run, step: a.step } : {}),
   };
 }
 
