@@ -472,25 +472,29 @@ export interface AgentFields {
   // given. On PUT, absent keeps the stored one and "" clears it.
   description?: string;
   // Where its edits land: direct or copy (0.6.15, data/agentMode.ts).
-  // Always sent: POST /api/v0/agents requires it.
-  mode: WorkspaceMode;
+  // POST /api/v0/agents requires it. On PUT, absent keeps the stored one.
+  mode?: WorkspaceMode;
   // none: it asks to run with no box where its edits land in the folder. Its
-  // key decides, as each turn starts. '' on PUT takes the ask back; absent on
-  // POST, its turns run in the box.
-  box?: 'none' | '';
+  // key decides, as each turn starts. asker (0.7.6): in the box when whoever asks
+  // it is, and as none when they are not. '' on PUT takes the ask back, and
+  // absent keeps the stored one; absent on POST, its turns run in the box.
+  box?: AgentBox;
   // Whose setup its turns use (0.7.1, data/agentHome.ts): person, the
   // person's own (the default), or agent, a home of its own. Sent on POST
   // only: a PUT that changes it gets 400.
   home?: AgentHome;
 }
 
+export type AgentBox = 'none' | 'asker' | '';
+
 // An agent's home: the person's own setup, or the agent's own.
 export type AgentHome = 'person' | 'agent';
 
 // A saved agent, from GET /api/v0/agents. A turn names it by id.
 export interface SavedAgent extends Omit<AgentFields, 'mode'> {
-  // Absent on an agent saved before modes.
-  mode?: WorkspaceMode;
+  // Empty on an agent the upgrade to 0.7.6 made, and absent on one saved before
+  // modes: it works in its workspace's mode.
+  mode?: WorkspaceMode | '';
   id: string;
   created?: string;
   updated?: string;

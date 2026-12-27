@@ -5,9 +5,9 @@ import { Button, Combo, ComboChoice, FieldLabel, Option, Seg, Select, Switch } f
 import { Dialog, DialogActions, DialogBody } from "./Dialog";
 import { KeyLinks, Loading, Notice, WithCode } from "./Notice";
 import { accessHelp, accessLabel, AGENT_HELP, harnessName, KEPT, PRODUCT } from "../words";
-import { agentMode, DEFAULT_AGENT_MODE, MODE_WORD } from "../data/agentMode";
+import { AGENT_MODE_WORD, agentMode, BOX_WORD, DEFAULT_AGENT_MODE } from "../data/agentMode";
 import { agentHome, DEFAULT_AGENT_HOME, HOME_WORD } from "../data/agentHome";
-import { AccessOption, AgentFields, AgentHome, Harness, ModelList, modeOf, RunnerInfo, SavedAgent, SecretStatus, WorkspaceMode } from "../types";
+import { AccessOption, AgentBox, AgentFields, AgentHome, Harness, ModelList, modeOf, RunnerInfo, SavedAgent, SecretStatus, WorkspaceMode } from "../types";
 import { Status } from "./Icons";
 import { MODEL_KEYS, modelKeyLabel, modelSecret } from "../data/modelKeys";
 import { CHANGED_ELSEWHERE, SecretField, SecretSave } from "./SecretField";
@@ -116,17 +116,18 @@ interface FormState {
   set: Partial<Record<"access" | "model" | "description" | "mode", boolean>>;
   // What the agent is for, in a few words. Optional.
   description: string;
-  // Where its edits land. Direct for a new agent.
-  mode: WorkspaceMode;
-  // It asks to run with no box. Never for a new agent.
-  noBox: boolean;
+  // Where its edits land. Direct for a new agent. Empty: a saved agent with none,
+  // which works in its workspace's mode.
+  mode: WorkspaceMode | "";
+  // The box it asks for. Empty, the box, for a new agent.
+  box: AgentBox;
   // Whose setup it uses: set when it is made, fixed after.
   home: AgentHome;
   // What the person did to its key's lines.
   lines: SetLines;
   // The box as it was when the key's lines were last right for it: the agent's,
   // or a save's whose agent then failed.
-  boxWas: Pick<FormState, "noBox" | "mode">;
+  boxWas: Pick<FormState, "box" | "mode">;
   // Of the two saves, the one that went through while the other did not.
   half?: "key" | "agent";
   // The agent as a save left it whose key then failed.
@@ -137,12 +138,14 @@ interface FormState {
 }
 
 // Whether its turns run with no box: a copy keeps the box.
-const boxless = (f: Pick<FormState, "noBox" | "mode">) => f.noBox && f.mode === "direct";
+const boxless = (f: Pick<FormState, "box" | "mode">) => f.box === "none" && f.mode !== "copy";
+// Whether some of them may: those of asker do when whoever asks has none.
+const mayBoxless = (f: Pick<FormState, "box" | "mode">) => f.box !== "" && f.mode !== "copy";
 // The box as the key's lines follow it. On is a change once its turns have none;
-// off only when the person switched it off, never by a change of the mode.
+// off only when the person took the ask back, never by a change of the mode.
 const boxSet = (f: FormState): BoxSet => ({
-  none: boxless(f),
-  set: boxless(f) && !boxless(f.boxWas) ? true : f.boxWas.noBox && !f.noBox ? false : undefined,
+  none: mayBoxless(f),
+  set: boxless(f) && !boxless(f.boxWas) ? true : f.boxWas.box && !f.box ? false : undefined,
 });
 
 // holdsModel is whether an agent can be made on a harness: some access
@@ -199,16 +202,16 @@ function freshForm(harnesses: Harness[]): FormState {
     set: {},
     description: "",
     mode: DEFAULT_AGENT_MODE,
-    noBox: false,
+    box: "",
     home: DEFAULT_AGENT_HOME,
     lines: NOTHING_SET,
-    boxWas: { noBox: false, mode: DEFAULT_AGENT_MODE },
+    boxWas: { box: "", mode: DEFAULT_AGENT_MODE },
   };
 }
 
 function formOf(a: SavedAgent): FormState {
-  const mode = agentMode(a) ?? "copy";
-  const noBox = a.box === "none";
+  const mode = agentMode(a) ?? "";
+  const box = a.box ?? "";
   return {
     harness: a.harness,
     access: a.access,
@@ -220,10 +223,10 @@ function formOf(a: SavedAgent): FormState {
     set: { access: true, model: true, description: true, mode: true },
     description: a.description ?? "",
     mode,
-    noBox,
+    box,
     home: agentHome(a),
     lines: NOTHING_SET,
-    boxWas: { noBox, mode },
+    boxWas: { box, mode },
   };
 }
 
@@ -446,9 +449,9 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
 
   // Its key's lines: what it holds, or for a new agent what it gets when none
   // are sent, then what the person did. The service adds Copy's two to the key of
-  // an agent that goes from Direct to Copy.
+  // an agent that goes to Copy.
   const agentNow = form?.agentSaved ?? edit;
-  const toCopy = !!agentNow && agentMode(agentNow) === "direct" && form?.mode === "copy";
+  const toCopy = !!agentNow && agentMode(agentNow) !== "copy" && form?.mode === "copy";
   const heldLines = (p: KeyPolicy) => (toCopy ? withCopyLines(p) : p);
   const byDefault = editing ? heldLines(key.k?.policy ?? {}) : linesByDefault(form?.mode ?? DEFAULT_AGENT_MODE, pkg?.needs?.policy);
   const set = form?.lines ?? NOTHING_SET;
@@ -465,17 +468,17 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   const fixesHarness = !!pkg && takes === undefined && formFrom(pkg, hs).harness === pkg.spec.harness;
 
   const fields = (f: FormState): AgentFields => {
-    // Mode is always sent: POST /api/v0/agents requires it.
     const out: AgentFields = {
       name: name.trim(),
       harness: f.harness,
       access: f.access,
-      mode: f.mode,
     };
     // Home is sent on create only: the service refuses a change on PUT.
     if (!editing) out.home = f.home;
-    if (f.noBox) out.box = "none";
-    else if (edit?.box) out.box = "";
+    // A create needs a mode. An edit sends the mode and the box only when they are
+    // not what the agent has: the service keeps what a PUT leaves out.
+    if (f.mode && f.mode !== agentMode(agentNow)) out.mode = f.mode;
+    if (f.box !== (agentNow?.box ?? "")) out.box = f.box;
     if (f.model.trim()) out.model = f.model.trim();
     // On an edit an empty description is sent, so it clears a stored one;
     // a new agent sends one only when given.
@@ -581,7 +584,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       } else {
         // The key first: a change it refuses leaves the agent as it was.
         const held = k?.policy && ((await writeKey(k)) ?? (form.half === "agent" && k.policy));
-        if (held) setForm((cur) => cur && { ...cur, half: "key", boxWas: { noBox: cur.noBox, mode: cur.mode }, lines: "text" in cur.lines ? { ...cur.lines, over: held } : cur.lines });
+        if (held) setForm((cur) => cur && { ...cur, half: "key", boxWas: { box: cur.box, mode: cur.mode }, lines: "text" in cur.lines ? { ...cur.lines, over: held } : cur.lines });
         saved = await updateAgent(editing, fields(form));
       }
     } catch (err) {
@@ -697,6 +700,11 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       </Button>
     </Notice>
   );
+
+  // An agent with no mode, or whose box is its asker's, has that as a choice too.
+  const modes: FormState["mode"][] = edit && !agentMode(edit) ? ["", "direct", "copy"] : ["direct", "copy"];
+  const askersBox = edit?.box === "asker";
+  const setBox = (box: AgentBox) => update({ box, lines: box === "asker" ? form!.lines : pressBox(form!.lines, box === "none") });
 
   // While a save is in flight nothing closes: its answer would land on
   // whatever came next.
@@ -903,20 +911,33 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     <FieldLabel name="Mode" />
                     <Seg
                       label="Mode"
-                      help={AGENT_HELP.mode}
+                      help={modes[0] ? AGENT_HELP.mode : `${AGENT_MODE_WORD[""]}: ${AGENT_HELP.modeFollows} ${AGENT_HELP.mode}`}
                       dataKey="mode"
                       value={form.mode}
-                      options={(["direct", "copy"] as const).map((m) => ({ value: m, label: MODE_WORD[m], title: AGENT_HELP.modes[m] }))}
-                      onChange={(v) => setOwn({ mode: v as WorkspaceMode })}
+                      options={modes.map((m) => ({ value: m, label: AGENT_MODE_WORD[m], title: m ? AGENT_HELP.modes[m] : AGENT_HELP.modeFollows }))}
+                      onChange={(v) => setOwn({ mode: v as FormState["mode"] })}
                     />
                   </div>
                   {/* In a copy the box always stays, so there is only an ask to take back. */}
-                  {(form.mode === "direct" || form.noBox) && (
-                    <div className="may-row box-row">
-                      <Switch name="box" label="Runs in a box" title={AGENT_HELP.box} on={!form.noBox} onChange={(v) => update({ noBox: !v, lines: pressBox(form.lines, !v) })} />
-                    </div>
-                  )}
-                  {form.mode === "copy" && form.noBox && <span className="nd-note box-copy">In a copy the box stays on. Off counts only for Direct.</span>}
+                  {(form.mode !== "copy" || form.box) &&
+                    (askersBox ? (
+                      <div className="under">
+                        <FieldLabel name="Box" />
+                        <Seg
+                          label="Box"
+                          help={`${BOX_WORD.asker}: ${AGENT_HELP.boxAsker} ${AGENT_HELP.box}`}
+                          dataKey="box"
+                          value={form.box}
+                          options={(["asker", "", "none"] as const).map((b) => ({ value: b, label: BOX_WORD[b], title: b === "asker" ? AGENT_HELP.boxAsker : AGENT_HELP.box }))}
+                          onChange={(v) => setBox(v as AgentBox)}
+                        />
+                      </div>
+                    ) : (
+                      <div className="may-row box-row">
+                        <Switch name="box" label="Runs in a box" title={AGENT_HELP.box} on={form.box !== "none"} onChange={(v) => setBox(v ? "" : "none")} />
+                      </div>
+                    ))}
+                  {form.mode === "copy" && form.box && <span className="nd-note box-copy">In a copy the box stays on.{form.box === "none" && " Off counts only for Direct."}</span>}
                   {boxless(form) && (
                     <Notice kind="warn" className="box-warn">
                       With no box, its commands can write outside your folder.
@@ -943,7 +964,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     at={key}
                     keyId={edit?.key_id}
                     lines={lines}
-                    onMay={(action, may) => setForm((cur) => cur && { ...cur, lines: pressMay(cur.lines, action, may, boxless(cur)) })}
+                    onMay={(action, may) => setForm((cur) => cur && { ...cur, lines: pressMay(cur.lines, action, may, mayBoxless(cur)) })}
                     said={error}
                     onText={(text) => setForm((cur) => cur && { ...cur, lines: { text, over: "text" in cur.lines ? cur.lines.over : byDefault } })}
                   />
@@ -955,7 +976,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
               {/* Not when what changed is this form's own save. */}
               {stale && !busy && !form.agentSaved && (
                 <Notice kind="warn" className="ad-stale" role="status">
-                  Changed elsewhere since you opened it. Saving writes what this form holds.
+                  Changed elsewhere since you opened it. Saving writes what this form holds, but not a mode or box you left as it was.
                 </Notice>
               )}
               {error && (

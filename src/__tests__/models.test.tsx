@@ -165,7 +165,7 @@ describe('The agent form and the list of models', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(updateAgent).toHaveBeenCalledWith('a1', { name: 'Mine', harness: 'codex', access: 'subscription', mode: 'direct', description: '' });
+    expect(updateAgent).toHaveBeenCalledWith('a1', { name: 'Mine', harness: 'codex', access: 'subscription', description: '' });
     unmount();
   });
 

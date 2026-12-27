@@ -10,7 +10,7 @@ import { Facts, InfoPanel, InfoPart, LongText } from './InfoPanel';
 import { PageFrame } from './PageFrame';
 import { Row, RowAction, Rows } from './Row';
 import { agentHome, HOME_WORD } from '../data/agentHome';
-import { agentMode, MODE_WORD } from '../data/agentMode';
+import { AGENT_MODE_WORD, agentMode, BOX_WORD } from '../data/agentMode';
 import { formatWhen } from '../utils/format';
 import { harnessName } from '../words';
 
@@ -79,7 +79,7 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
                 name={a.name}
                 status={<AgentStatus agent={a} signIn={signInOf(a, secrets, machines)} onOpen={onOpenSignIn && (() => onOpenSignIn(a))} />}
                 line={wide ? roleLine(a) : <span title={roleLine(a) || undefined}>{savedLine(a)}</span>}
-                data={wide ? [modeWord(a), accessWord(a), a.model || undefined, plan] : plan ? [plan] : []}
+                data={wide ? [modeCell(a), accessWord(a), a.model || undefined, plan] : plan ? [plan] : []}
                 on={selectedAgentId === a.id}
                 onSelect={onSelectAgent && (() => onSelectAgent(a.id))}
                 actions={
@@ -231,9 +231,25 @@ const accessWord = (a: SavedAgent) => ACCESS_WORDS[a.access] ?? a.access;
 // A saved agent's mode, access and model, such as "Copy · subscription · haiku".
 const savedLine = (a: SavedAgent) => [modeWord(a), accessWord(a), a.model].filter(Boolean).join(' · ');
 
+const ASKERS_BOX = `box ${BOX_WORD.asker.toLowerCase()}`;
+// Its mode, then its box where that says something: in a copy the box always stays.
 const modeWord = (a: SavedAgent) => {
-  const m = agentMode(a);
-  return m && `${MODE_WORD[m]}${m === 'direct' && a.box === 'none' ? ', no box' : ''}`;
+  const m = agentMode(a) ?? '';
+  const box = m === 'copy' ? '' : a.box === 'none' ? ', no box' : a.box === 'asker' ? `, ${ASKERS_BOX}` : '';
+  return AGENT_MODE_WORD[m] + box;
+};
+
+// The same in a column, which would cut its asker's box off: that has its own line.
+const modeCell = (a: SavedAgent) => {
+  const [mode, box] = modeWord(a).split(`, ${ASKERS_BOX}`);
+  return box === undefined ? (
+    mode
+  ) : (
+    <span>
+      {mode},<br />
+      {ASKERS_BOX}
+    </span>
+  );
 };
 
 // A saved agent's role in one line: the first of its description, which holds
