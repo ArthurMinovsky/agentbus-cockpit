@@ -76,7 +76,7 @@ const LISTS: Readonly<Record<string, readonly ListName[]>> = {
 export function listsOf(e: CockpitEvent): readonly ListName[] {
   // A message the running turn took in as a note: its own turn leaves the
   // queue with no turn.started and no turn.ended. This event says it was given.
-  if (e.kind === 'context.added') return steerNotes([e]).length > 0 ? ['turns', 'sent', 'busy'] : [];
+  if (e.kind === 'context.added') return steerNotes([e]).length > 0 ? ['turns', 'sent', 'busy', 'ends'] : [];
   const lists = Object.prototype.hasOwnProperty.call(LISTS, e.kind) ? LISTS[e.kind] : [];
   // A step's turn is made after the step started: the run names it from here.
   return e.kind === 'turn.asked' && (e.origin as { kind?: string } | undefined)?.kind === 'automation' ? [...lists, 'run'] : lists;

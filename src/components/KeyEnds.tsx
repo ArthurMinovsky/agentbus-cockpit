@@ -36,7 +36,7 @@ export const EndKeyDialog: React.FC<
       line={
         <>
           {line}
-          {reading ? <Loading /> : <ReadError error={error && `Could not read what ends with this key: ${error}`} onAgain={readAgain} />}
+          {reading ? <Loading /> : <ReadError error={error && `Could not read ${value ? 'again what ends with this key, so this is from before' : 'what ends with this key'}: ${error}`} onAgain={readAgain} />}
           {value && <KeyEnds id={id} of={value} agent={agent} onOpenTurn={onOpenTurn} />}
         </>
       }

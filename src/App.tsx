@@ -1254,7 +1254,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     },
     [readSessions]
   );
-  const sessionsPolled = !!dataSource.subscribe && wish !== 'no' && feed.polled && !feed.up;
+  // API keys lists no sessions.
+  const sessionsPolled = !!dataSource.subscribe && wish !== 'no' && page !== 'keys' && feed.polled && !feed.up;
   useListRead(feed, 'sessions', sessionsPolled ? pollSessions : undefined, SESSIONS_POLL_MS, false);
 
   // The agent "+ New" in Sessions starts on when none is picked: the saved

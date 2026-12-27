@@ -25,11 +25,12 @@ const DIALOGS = [
   ['an agent', '/agents', `[data-agent="${AGENT.id}"]`, `/agents/${AGENT.id}`],
 ] as const;
 
-function service(keyIs: object) {
+function service(keyIs: object, kinds = KINDS) {
   const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   // Every read of what ends, oldest first, until it is answered.
   const waiting: ((r: Response) => void)[] = [];
   const deleted: string[] = [];
+  const read: string[] = [];
   let openapi: Promise<void> | undefined;
   let seq = 1;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
@@ -38,9 +39,12 @@ function service(keyIs: object) {
       deleted.push(path);
       return new Response(null, { status: 204 });
     }
+    read.push(path);
     if (path === '/openapi.json') {
       await openapi;
-      return json(OPENAPI);
+      const api = structuredClone(OPENAPI);
+      api.components.schemas.EventFields.properties.kind.anyOf[0].enum = kinds;
+      return json(api);
     }
     if (path === '/version') return json({ version: 'dev' });
     if (path === '/sessions') return json({ store: 'st', seq: 1, sessions: [] });
@@ -54,14 +58,15 @@ function service(keyIs: object) {
   return {
     waiting,
     deleted,
+    read,
     holdOpenapi: (p: Promise<void>) => void (openapi = p),
     answer: async (r: Response) => {
       expect(waiting.length).toBe(1);
       await act(async () => waiting.shift()!(r));
       await flushTurns();
     },
-    send: async (kind: string) => {
-      await act(async () => streams.forEach((c) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id: `e${++seq}`, seq, kind, time: '2026-12-27T09:00:00Z', session: '' })}\n\n`))));
+    send: async (kind: string, more: object = {}) => {
+      await act(async () => streams.forEach((c) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id: `e${++seq}`, seq, kind, time: '2026-12-27T09:00:00Z', session: '', ...more })}\n\n`))));
       await flushTurns();
       await act(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_MS)));
       await flushTurns();
@@ -75,6 +80,19 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
+});
+
+it('the API keys page polls no sessions, with a service that tells of no lists either', async () => {
+  const s = service({}, []);
+  window.history.replaceState(null, '', '/keys');
+  await render(<App dataSource={new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 't' })} />);
+  await flushTurns();
+  const before = s.read.filter((p) => p === '/sessions').length;
+  for (let i = 0; i < 4; i++) {
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    await flushTurns();
+  }
+  expect(s.read.filter((p) => p === '/sessions').length).toBe(before);
 });
 
 describe.each(DIALOGS)('Remove on %s', (what, at, row, gone) => {
@@ -140,9 +158,16 @@ describe.each(DIALOGS)('Remove on %s', (what, at, row, gone) => {
     expect(stops()).toEqual(['This stops 2 automations: gap_scan, tidy.']);
     await s.send('automation.removed');
     await s.answer(json({ error: 'the store is busy' }, 503));
-    expect(error()).toContain('the store is busy');
+    expect(error()).toBe('Could not read again what ends with this key, so this is from before: the store is busy Read again');
     expect(stops()).toEqual(['This stops 2 automations: gap_scan, tidy.']);
     expect(go().textContent).toBe('Remove anyway');
+  });
+
+  it('reads again when a message of its joins the turn at work', async () => {
+    const { s } = await open();
+    await s.answer(json(made()));
+    await s.send('context.added', { turn: 't_1', added: [{ kind: 'note', note: 1, message: 'm_1', text: 'x' }] });
+    expect(s.waiting.length).toBe(1);
   });
 
   it.each(['on.registered', 'on.removed', 'key.created', 'key.revoked', 'turn.asked', 'turn.ended'])('reads again after %s', async (kind) => {
