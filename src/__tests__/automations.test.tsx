@@ -1010,6 +1010,7 @@ describe('the words', () => {
     expect(skipWords({ reason: 'missed', times: 1 })).toBe('AgentBus was away when it was due');
     expect(skipWords({ reason: 'refused', error: 'no such agent' })).toBe('no such agent');
     expect(stepWords({ id: 'a', uses: 'run_automation', with: { name: 'gap_scan' } }, {})).toBe('Runs Gap scan');
+    expect(stepWords({ id: 'a', uses: 'run_automation', with: { name: '{inputs.next_job}' } }, {})).toBe('Runs [input next_job]');
     expect(stepWords({ id: 'a', uses: 'call_api', with: { method: 'GET', path: '/api/v0/turns' } }, {})).toBe('Calls GET /api/v0/turns');
     expect(stepWords({ id: 'a', uses: 'ask_agent', with: { agent: '{inputs.who}', prompt: '{event.turn}' } }, {})).toBe('Asks [input who]: [turn that finished]');
     const steps = [{ id: 'a', uses: 'x' }, { id: 'b', uses: 'x' }, { id: 'c', uses: 'x', needs: [] }];

@@ -45,6 +45,12 @@ describe('both dialogs', () => {
     expect(rules('.agent-new').at(-1)!).toContain('max-height: calc(100dvh - 0.75rem - max(0.75rem, 3vh))');
   });
 
+  it('show what a step will ask on as many lines as it takes, before it is added', () => {
+    const line = rules('.auto-steps .row-line').join(';');
+    expect(line).toMatch(/white-space:\s*normal/);
+    expect(line).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
   it('fit the window by the one rule of every dialog, with the buttons in view', () => {
     const all = rules('.new-dialog').join(';');
     expect(all).toContain('max-height: calc(100dvh - 1.5rem)');

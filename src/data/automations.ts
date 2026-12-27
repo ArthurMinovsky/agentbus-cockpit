@@ -397,7 +397,11 @@ export function stepWords(s: AutomationStep, given: Record<string, unknown>, tit
   const service = /^([a-z]+)\/(.+)$/.exec(s.uses);
   if (service) return `Uses ${service[2]} of ${service[1]}`;
   if (s.uses === 'ask_agent' && w.agent) return clip(`Asks ${plain(w.agent, given)}: ${plain(w.prompt ?? '', given)}`, 400);
-  if (s.uses === 'run_automation' && w.name) return `Runs ${titleOf(plain(w.name, given))}`;
+  if (s.uses === 'run_automation' && w.name) {
+    const name = plain(w.name, given);
+    // One not known yet is no name to put in words.
+    return `Runs ${name.startsWith('[') ? name : titleOf(name)}`;
+  }
   if (s.uses === 'call_api') return `Calls ${plain(w.method ?? '', given)} ${plain(w.path ?? '', given)}`;
   return `Uses ${s.uses}`;
 }
