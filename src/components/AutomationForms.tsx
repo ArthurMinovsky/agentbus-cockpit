@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { policyParts } from '../data/apiKeys';
 import { AutomationInputs, AutomationPlan, AutomationsApi, AutomationSource, AutomationView, givenInputs, inputsOfFile, inputValues, valueText } from '../data/automations';
 import { newKey } from '../data/jobs';
@@ -192,6 +192,9 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
   const reading = from !== FILE && had.from !== from;
   const [typed, setTyped] = useState<Typed>({});
   const [plan, setPlan] = useState<AutomationPlan | null>(null);
+  // The plan that has been put on screen: only that one can be added.
+  const [seen, setSeen] = useState<AutomationPlan | null>(null);
+  const adds = !!plan?.valid && seen === plan;
   const [refused, setRefused] = useState<Refused | null>(null);
   const [busy, setBusy] = useState<'check' | 'add' | null>(null);
   const alive = useAlive();
@@ -220,7 +223,6 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    const adds = !!plan?.valid;
     setBusy(adds ? 'add' : 'check');
     setRefused(null);
     const values = inputValues(inputs, typed);
@@ -243,7 +245,15 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
 
   const missing = [...(plan?.agents ?? []).map((n) => ({ ...n, what: 'agent' })), ...(plan?.integrations ?? []).map((n) => ({ ...n, what: 'integration' }))].filter((n) => n.met !== true);
   const needWords = (met: boolean | undefined) => missing.filter((n) => n.met === met).map((n) => `${n.what} ${n.name}`).join(', ');
-  const shown = plan && (plan.steps?.length || plan.lines);
+  // One that can be added always shows, whatever it says. It is scrolled to before
+  // the button says Add; one that cannot leaves the screen to its refusal.
+  const shown = plan && (plan.valid || plan.steps?.length || plan.lines);
+  const planBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!plan?.valid || !planBox.current) return;
+    planBox.current.scrollIntoView?.({ block: 'start' });
+    setSeen(plan);
+  }, [plan]);
   const drawn = { inputs, values: 'with' as const, from: !!packages?.length, file: !!packages && from === FILE, lines: !!plan?.lines };
   const why = whyAt(refused, drawn);
   return (
@@ -300,7 +310,7 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
           disabled={!!busy}
         />
         {shown && (
-          <div className="nd-field auto-plan" role="status">
+          <div ref={planBox} className="nd-field auto-plan" role="status">
             {!!plan.steps?.length && (
               <>
                 <FieldLabel name="Its steps" />
@@ -333,7 +343,7 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
         {why(BY_BUTTONS)}
         <DialogActions>
           <Button kind="primary" type="submit" className="auto-new-go" disabled={!ready}>
-            {busy === 'add' ? 'Adding…' : busy === 'check' ? 'Checking…' : plan?.valid ? 'Add' : 'Check'}
+            {busy === 'add' ? 'Adding…' : busy === 'check' ? 'Checking…' : adds ? 'Add' : 'Check'}
           </Button>
         </DialogActions>
       </div>

@@ -342,7 +342,7 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
       'Asked by another agent'
     ) : o?.automation ? (
       <RunLink run={o.run}>
-        {stepTitle(o) ?? `Result of ${nameWords(o.automation)}, sent by ${PRODUCT}`}
+        {stepTitle(o) ?? `Result of ${o.title ?? nameWords(o.automation)}, sent by ${PRODUCT}`}
       </RunLink>
     ) : !o ? (
       sentWords(notice, 'Retry')

@@ -30,6 +30,8 @@ export interface ApiOrigin {
   automation?: string;
   run?: string;
   step?: string;
+  // The automation's title, on turns and sessions, never in an event.
+  title?: string;
 }
 
 // A turn's origin as the screens read it; a kind this cockpit does not know is
@@ -44,7 +46,7 @@ export function turnOrigin(o: unknown): TurnOrigin | undefined {
     turnKind: a.turn_kind ?? a.job_kind,
     agent: a.agent,
     ...(a.reply_to ? { replyTo: a.reply_to } : {}),
-    ...(a.automation ? { automation: a.automation, run: a.run, step: a.step } : {}),
+    ...(a.automation ? { automation: a.automation, run: a.run, step: a.step, ...(a.title ? { title: a.title } : {}) } : {}),
   };
 }
 

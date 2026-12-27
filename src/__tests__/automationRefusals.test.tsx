@@ -147,3 +147,28 @@ it('a refused run shows once, by its input or by the buttons', async () => {
   await submit();
   expect(where(answer.refuse)).toBe('input-session');
 });
+
+it('puts the plan on screen before the button says Add, and again for each new one', async () => {
+  // What the button said at each scroll, and to what.
+  const seen: [string | null, boolean][] = [];
+  proto.scrollIntoView = function (this: Element) {
+    seen.push([go(), this.classList.contains('auto-plan')]);
+  };
+  await openNew('file');
+  await submit();
+  expect(seen).toEqual([['Check', true]]);
+  expect(go()).toBe('Add');
+  await type('input-session', 's_other');
+  expect(go()).toBe('Check');
+  // A plan with nothing to say but that it can be added shows too.
+  answer.plan = { valid: true };
+  await submit();
+  expect(box().querySelector('.auto-plan')).not.toBeNull();
+  expect(seen).toEqual([['Check', true], ['Check', true]]);
+  // One that cannot be added leaves the screen to its refusal.
+  await type('input-session', 's_third');
+  answer.plan = { ...PLAN, valid: false, field: 'with', error: 'with: session is odd' };
+  await submit();
+  expect(seen.slice(2).map(([, plan]) => plan)).toEqual([false]);
+  expect(go()).toBe('Check');
+});

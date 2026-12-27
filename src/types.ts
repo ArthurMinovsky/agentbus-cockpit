@@ -188,6 +188,8 @@ export interface TurnOrigin {
   automation?: string;
   run?: string;
   step?: string;
+  // The automation's title, on turns and sessions. Events do not have it.
+  title?: string;
 }
 
 // One answer of a turn: the whole text of a reply that ended it, and when.

@@ -51,6 +51,13 @@ describe('both dialogs', () => {
     expect(all).toMatch(/overflow-y:\s*auto/);
     expect(rules('.new-dialog > .nd-foot').join(';')).toMatch(/position:\s*sticky/);
     expect(rules('.new-dialog > .nd-actions').join(';')).toMatch(/position:\s*sticky/);
+    // Its row holds the box's own space below, so it stays put as the box scrolls
+    // whether or not a browser counts the box's padding.
+    expect(rules('.new-dialog > .nd-foot').join(';')).toMatch(/bottom:\s*0;.*padding:\s*0\.5rem 1\.5rem 1\.5rem/);
+    expect(css).toMatch(/\.new-dialog:has\(> \.nd-foot, > \.nd-actions\) \{ padding-bottom: 0; \}/);
+    // A field that takes the focus stops above it, and its own buttons scroll nothing.
+    expect(all).toContain('scroll-padding-bottom: 5rem');
+    expect(rules('.new-dialog > .nd-actions *').join(';')).toContain('scroll-margin-bottom: -5rem');
     // No dialog says its own, but New agent, which hangs lower.
     const own = [...css.matchAll(/([^{}\n]*)\{([^}]*max-height:[^}]*100dvh[^}]*)\}/g)].map((m) => m[1].trim());
     expect(own).toEqual(['.new-dialog', '.agent-new']);
