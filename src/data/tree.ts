@@ -1,5 +1,5 @@
 // The tree of asks (his rule, 2026-12-09 18:20): a session another session
-// asked for (origin kind asked) sits under its asker, to any depth. Every
+// asked for (askerOf) sits under its asker, to any depth. Every
 // view shows one level of it plus counts; the map is the one place the whole
 // tree is drawn. The Sessions list, Waiting on and the map all read this one
 // tree, so they cannot disagree.
@@ -9,6 +9,7 @@
 // (GET /api/v0/turns, read again when it changes). It asks nothing of its own.
 import { SessionSummary } from '../types';
 import { compareApiTime } from './apiTime';
+import { stepTitle } from './automations';
 import { ApiTurn } from './jobs';
 import { sessionAgent } from './sessionAgent';
 import { clip } from '../utils/format';
@@ -60,10 +61,23 @@ export interface WorkTree {
   machines: ReadonlySet<string>;
 }
 
-// A session the person started: not asked for by another session, and not a
-// command. The Sessions list shows only these.
+// A session started for something else: an agent asked for it, or a step of an
+// automation did. It is reached from what started it. This is the one rule: the
+// list, the tree, the breadcrumb and a copy's task all read it.
+export function startedForOther(s: Pick<SessionSummary, 'origin'>): boolean {
+  return s.origin?.kind === 'asked' || s.origin?.kind === 'automation';
+}
+
+// The session it sits under: the one that asked, or whose turn the step's run is
+// below. undefined for the person's own, and for a step with no session above it.
+export function askerOf(s: Pick<SessionSummary, 'origin'>): string | undefined {
+  return startedForOther(s) ? s.origin!.session || undefined : undefined;
+}
+
+// A session the person started: not for something else, and not a command. The
+// Sessions list shows only these.
 export function startedByPerson(s: Pick<SessionSummary, 'origin' | 'agent' | 'first_agent'>): boolean {
-  if (s.origin?.kind === 'asked') return false;
+  if (startedForOther(s)) return false;
   return (s.first_agent || s.agent) !== SHELL;
 }
 
@@ -119,7 +133,7 @@ export function workTree(sessions: SessionSummary[], turnsOf?: (session: string)
   }
   const roots: TreeNode[] = [];
   for (const n of byId.values()) {
-    const up = n.row.origin?.kind === 'asked' ? n.row.origin.session : undefined;
+    const up = askerOf(n.row);
     // Linking n under up must not close a loop: walk up from up.
     let loop = false;
     for (let p = up ? byId.get(up) : undefined, steps = 0; p && steps <= byId.size; p = p.parent ? byId.get(p.parent) : undefined, steps++) {
@@ -268,6 +282,14 @@ const ID_OR_PATH = /(?:\b(?:GET|POST|PUT|PATCH|DELETE)\s+)?(?:https?:\/\/[^\s/]+
 // The words that lead up to an id or a path, dropped with it.
 const LEAD_IN = /[\s:,(]*\b(?:in|at|see|of|from|the|turn|session|workspace|read|by)\s*$/i;
 
+// A session's name where others are listed with it: a step's says which step, as
+// its own title is the start of a prompt that can hold another agent's words. A
+// command keeps its line. Its header keeps its title, which a rename changes.
+export function sessionTitle(row: Pick<SessionSummary, 'id'> & Partial<Pick<SessionSummary, 'title' | 'origin' | 'agent' | 'first_agent'>>): string {
+  const own = row.title?.trim() || row.id;
+  return isCommand({ agent: row.agent ?? '', first_agent: row.first_agent }) ? own : (stepTitle(row.origin) ?? own);
+}
+
 export function nodeTitle(row: SessionSummary, agents?: readonly { id: string; name: string }[]): NodeTitle {
   const whole = row.title || row.id;
   if (isCommand(row)) return { what: cutShort(whole, WHAT_MAX), whole };
@@ -275,8 +297,9 @@ export function nodeTitle(row: SessionSummary, agents?: readonly { id: string; n
   const name = id ? agents?.find((a) => a.id === id)?.name : undefined;
   // No title, or nothing left once ids and paths are out, and no name:
   // "Untitled session", never an empty title.
-  const what = row.title ? cutShort(askedText(row.title), WHAT_MAX) : '';
-  return { ...(name ? { name } : {}), what: what || (name ? '' : UNTITLED), whole };
+  const step = stepTitle(row.origin);
+  const what = step ? cutShort(step, WHAT_MAX) : row.title ? cutShort(askedText(row.title), WHAT_MAX) : '';
+  return { ...(name ? { name } : {}), what: what || (name ? '' : UNTITLED), whole: step ? [step, ...(row.title && row.title !== row.id ? [row.title] : [])].join(': ') : whole };
 }
 
 // The title of a session with none, where no agent's name stands in for it.

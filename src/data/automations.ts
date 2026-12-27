@@ -235,6 +235,11 @@ export const nameWords = (name: string): string => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
+// What a session, or a turn, that a step started is called: "Step scan of Gap
+// scan". undefined for any other origin.
+export const stepTitle = (o?: { kind: string; automation?: string; step?: string }): string | undefined =>
+  o?.kind === 'automation' && o.automation && o.step ? `Step ${o.step} of ${nameWords(o.automation)}` : undefined;
+
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 const UNITS: Record<string, string> = { m: 'minute', h: 'hour', d: 'day' };

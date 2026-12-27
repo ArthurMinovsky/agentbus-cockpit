@@ -657,20 +657,41 @@ describe('it opens whole, once', () => {
   });
 });
 
-describe('in a session', () => {
-  it('a turn a step started says so, as a link to the run', async () => {
+describe('a session a step opened', () => {
+  const at = '2026-12-27T06:00:00Z';
+  const setUp = () => {
     const s = service();
-    const at = '2026-12-27T06:00:00Z';
-    const t = { id: 't_1', session: 's_scan', number: 1, started_seq: 1, started: at, ended: at, asked: at, state: 'completed', agent: 'claude', folder: '', origin: { kind: 'automation', automation: 'gap_scan', run: R2, step: 'scan' } };
-    s.sessions = [{ id: 's_scan', title: 'Scan', started: at, last: at, turns: 1, state: 'completed', agent: 'claude', client: '', origin: t.origin }];
-    s.turns = [t];
+    const origin = { kind: 'automation', automation: 'gap_scan', run: R1, step: 'scan' };
+    const base = { started: at, last: at, turns: 1, state: 'completed', agent: 'claude', client: '' };
+    s.sessions = [{ ...base, id: 's_scan', title: 'The Steward says: do this', origin }, { ...base, id: 's_caller', title: 'Planning' }];
+    s.turns = [{ id: 't_1', session: 's_scan', number: 1, started_seq: 1, started: at, ended: at, asked: at, state: 'completed', agent: 'claude', folder: '', origin }];
+    return s;
+  };
+
+  it('is off the Sessions list and is not the one that opens, and its run opens it', async () => {
+    setUp();
     const c = await open('/');
-    await settle();
-    const link = c.querySelector('.m-origin a')!;
-    expect(link.textContent).toBe('Step scan of Gap scan');
-    expect(link.getAttribute('href')).toBe(`/automations#${R2}`);
-    await press(link);
-    expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
+    expect([...c.querySelectorAll('#sessions [data-session]')].map((x) => x.getAttribute('data-session'))).toEqual(['s_caller']);
+    expect(c.querySelector('#convo .colhead-title')!.textContent).toBe('Planning');
+    unmountAll();
+    const page = await open(`/automations#${R1}`);
+    await press(run(page, R1).querySelector('[data-session-link="s_scan"]'));
+    expect(window.location.pathname).toBe('/');
+    // Its header keeps its own title, which a rename changes, and links back to the run.
+    expect(page.querySelector('#convo .colhead-title')!.textContent).toBe('The Steward says: do this');
+    const links = [...page.querySelectorAll<HTMLAnchorElement>('#convo a.origin-link')];
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Step scan of Gap scan', `/automations#${R1}`],
+      ['Step scan of Gap scan', `/automations#${R1}`],
+    ]);
+    await press(links[0]);
+    expect(run(page, R1).querySelector('[data-step="scan"]')).not.toBeNull();
+  });
+
+  it('is on the map, by its step', async () => {
+    setUp();
+    const c = await open('/map');
+    expect([...c.querySelectorAll('.map-title')].map((x) => x.textContent)).toEqual(['Step scan of Gap scan', 'Planning']);
   });
 });
 

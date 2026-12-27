@@ -46,7 +46,7 @@ import { applyList, countedIn, isNewerList, ListCursor, StreamedCost, streamedCo
 import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveStatus';
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
-import { goesWith, runningAsks, startedByPerson, workTree } from './data/tree';
+import { goesWith, runningAsks, sessionTitle, startedByPerson, workTree } from './data/tree';
 import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
@@ -606,7 +606,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The list shows only the sessions the person started (his rule,
   // 2026-12-09): a session another session asked for, a command included, sits
   // under its asker in the tree of asks (data/tree.ts) and is reached from it
-  // and from the map. This is a view filter: the full sessions set still backs
+  // and from the map. One a step of an automation opened is reached from its run. This is a view filter: the full sessions set still backs
   // selection, titles and the convo. The list can be cut to one agent's
   // sessions (listAgent; null shows all). An archived session is hidden unless
   // "Show archived" is on.
@@ -683,7 +683,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // Overview views (the queue) name a turn by this session fact, not by its
   // prompt, which the turn list no longer carries.
   const titleOf = useMemo(() => {
-    const byId = new Map((allSessions ?? []).map((s) => [s.id, s.title]));
+    const byId = new Map((allSessions ?? []).map((s) => [s.id, sessionTitle(s)]));
     return (session: string) => byId.get(session);
   }, [allSessions]);
   // Bumped on each snapshot the stream starts from: read the shown session again.

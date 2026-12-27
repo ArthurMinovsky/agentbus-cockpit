@@ -1,4 +1,5 @@
 import { SessionSummary } from '../types';
+import { askerOf, sessionTitle, startedForOther } from './tree';
 
 // Each workspace's task, for the Runners page: the title of the session (or
 // sessions) the person started in it, newest first. The workspace list names
@@ -6,7 +7,8 @@ import { SessionSummary } from '../types';
 // prompt, which is not a task: it counts only when no session of the person's
 // is in the workspace, and then it is named by the session that asked. When
 // that one was asked too, the chain is followed up to the session the person
-// started; a chain that loops or loses a link names nothing.
+// started; a chain that loops or loses a link names nothing. A step of an
+// automation counts as asked for, and one with no session above it is its own top.
 export function workspaceTasks(sessions: SessionSummary[]): (workspace: string) => string | undefined {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const personOf = (s: SessionSummary): string | undefined => {
@@ -14,8 +16,9 @@ export function workspaceTasks(sessions: SessionSummary[]): (workspace: string) 
     let cur: SessionSummary | undefined = s;
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
-      if (cur.origin?.kind !== 'asked') return cur.title || cur.id;
-      cur = cur.origin.session ? byId.get(cur.origin.session) : undefined;
+      const up = askerOf(cur);
+      if (!startedForOther(cur) || (cur.origin?.kind === 'automation' && !up)) return sessionTitle(cur);
+      cur = up ? byId.get(up) : undefined;
     }
     return undefined;
   };
@@ -23,9 +26,9 @@ export function workspaceTasks(sessions: SessionSummary[]): (workspace: string) 
   const asked = new Map<string, string[]>();
   for (const s of sessions) {
     if (!s.workspace) continue;
-    const isAsked = s.origin?.kind === 'asked';
+    const isAsked = startedForOther(s);
     const into = isAsked ? asked : own;
-    const t = isAsked ? personOf(s) : s.title || s.id;
+    const t = isAsked ? personOf(s) : sessionTitle(s);
     if (t) into.set(s.workspace, [...new Set([...(into.get(s.workspace) ?? []), t])]);
   }
   return (ws) => (own.get(ws) ?? asked.get(ws))?.join(', ');
