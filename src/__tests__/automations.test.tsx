@@ -57,7 +57,7 @@ const gapScan = () => ({
   inputs: { type: 'object', properties: { session: { type: 'string', description: 'The session the list goes to.' }, repo: { type: 'string', default: 'StaysUp/agentbus' }, days: { type: 'integer' } }, required: ['session'] },
   on: { schedule: { cron: '0 7 * * *', timezone: 'Europe/Belgrade' }, call: {} } as object | null,
   steps: [
-    { id: 'scan', uses: 'ask_agent', with: { agent: 'Scout', prompt: 'Scan the record.\nReply in parts.' }, keep_session: true },
+    { id: 'scan', uses: 'ask_agent', with: { agent: 'Scout', prompt: 'Scan the record.\nReply in parts.' } },
     { id: 'open', uses: 'github/list_pull_requests', with: {}, needs: [] },
     { id: 'file', uses: 'ask_agent', with: { agent: 'Steward', prompt: 'Drafts for {inputs.repo}: {steps.scan.result}' }, needs: ['scan', 'open'] },
   ],
@@ -245,7 +245,7 @@ describe('what is set up, and when each starts next', () => {
     expect(fact(p, 'Next start')!.textContent).toBe(formatWhen(DUE));
     expect(fact(p, 'Last skipped')!.textContent).toBe(`${formatWhen('2026-12-26T06:00:00Z')}: its run before had not ended (2 times in a row)`);
     expect([...p.querySelectorAll('[aria-label="Steps"] [data-step]')].map((x) => [x.querySelector('.row-name')!.textContent, x.querySelector('.row-line')!.textContent, cells(x)[0]])).toEqual([
-      ['scan', 'Asks Scout: Scan the record. Reply in parts.', 'At once. Every run goes on in one session'],
+      ['scan', 'Asks Scout: Scan the record. Reply in parts.', 'At once'],
       ['open', 'Uses list_pull_requests of github', 'At once'],
       ['file', 'Asks Steward: Drafts for StaysUp/agentbus: [result of scan]', 'After scan and open'],
     ]);
@@ -570,7 +570,7 @@ describe('Add', () => {
     const plan = c.querySelector('.auto-plan')!;
     // The steps in the detail's own words, with the defaults filled in, and none of the service's.
     expect([...plan.querySelectorAll('[data-step]')].map((x) => [x.querySelector('.row-name')!.textContent, x.querySelector('.row-line')!.textContent, cells(x)[0]])).toEqual([
-      ['scan', 'Asks Scout: Scan the record. Reply in parts.', 'At once. Every run goes on in one session'],
+      ['scan', 'Asks Scout: Scan the record. Reply in parts.', 'At once'],
       ['open', 'Uses list_pull_requests of github', 'At once'],
       ['file', 'Asks Steward: Drafts for StaysUp/agentbus: [result of scan]', 'After scan and open'],
     ]);
@@ -1010,6 +1010,9 @@ describe('the words', () => {
     expect(skipWords({ reason: 'missed', times: 1 })).toBe('AgentBus was away when it was due');
     expect(skipWords({ reason: 'refused', error: 'no such agent' })).toBe('no such agent');
     expect(stepWords({ id: 'a', uses: 'run_automation', with: { name: 'gap_scan' } }, {})).toBe('Runs Gap scan');
+    const goesOn = { id: 'a', uses: 'ask_agent', with: { agent: 'Scout', session: '{inputs.its}', prompt: 'Go on.' } };
+    expect(stepWords(goesOn, { its: '0123456789abcdef' })).toBe('Asks Scout in session 0123456789abcdef: Go on.');
+    expect(stepWords(goesOn, {})).toBe('Asks Scout in [input its]: Go on.');
     expect(stepWords({ id: 'a', uses: 'run_automation', with: { name: '{inputs.next_job}' } }, {})).toBe('Runs [input next_job]');
     expect(stepWords({ id: 'a', uses: 'call_api', with: { method: 'GET', path: '/api/v0/turns' } }, {})).toBe('Calls GET /api/v0/turns');
     expect(stepWords({ id: 'a', uses: 'ask_agent', with: { agent: '{inputs.who}', prompt: '{event.turn}' } }, {})).toBe('Asks [input who]: [turn that finished]');

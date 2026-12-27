@@ -10,7 +10,7 @@ export const AutomationSteps: React.FC<{ of: AutomationFile; given: Record<strin
     <Rows label="Steps" className="auto-steps">
       {steps.map((s, i) => (
         // Two of a file that is refused can have one id.
-        <Row key={i} data-step={s.id} name={s.id} line={stepWords(s, given, titleOf)} data={[waitWords(steps, i) + (s.keep_session ? '. Every run goes on in one session' : '')]} />
+        <Row key={i} data-step={s.id} name={s.id} line={stepWords(s, given, titleOf)} data={[waitWords(steps, i)]} />
       ))}
     </Rows>
   );
