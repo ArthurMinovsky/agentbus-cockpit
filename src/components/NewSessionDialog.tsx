@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FolderInfo, folderName, foldersToOffer, lastMachine, RECENT_KEEP } from '../data/folders';
+import { machineName } from '../data/machines';
 import { agentMode } from '../data/agentMode';
 import { Harness, RunnerInfo, SavedAgent, SessionSetup } from '../types';
 import { agentLine, agentTip } from './AgentsDialog';
@@ -195,7 +196,6 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   // Every folder to pick, found by its name and, where known, its path. Each
   // names its machine only when there is more than one.
   const holders = byMachine ? usable.length : new Set(folders.map((f) => f.machine)).size;
-  const machineName = (id?: string) => usable.find((m) => m.machine === id)?.name ?? id;
   const choices: ComboChoice[] = reading
     ? []
     : folders.map((f) => {
@@ -204,7 +204,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
           value: f.ref,
           label: labelOf(f),
           search: path ? `${f.name}\n${path}` : f.name,
-          hint: holders > 1 ? machineName(f.machine) : undefined,
+          hint: holders > 1 ? f.machine && machineName(f.machine, usable) : undefined,
           title: path ?? f.ref,
         };
       });

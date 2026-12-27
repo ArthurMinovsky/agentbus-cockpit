@@ -50,6 +50,8 @@ interface RightPanelProps {
   sessionCostComplete?: boolean;
   agentName?: string;
   agentTip?: string;
+  // A machine's name by its id.
+  machineName?: (id: string) => string;
   // The call level: the model.requested id of the call, in `turn`.
   callId?: string | null;
   onLevel?: (level: Level) => void;
@@ -190,6 +192,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
   onClose,
   escRef,
   session,
+  machineName = (id) => id,
   activeTab,
   setActiveTab,
   openRow,
@@ -272,6 +275,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
   // Tool paths are shortened by the path the turn ran in (turn.folder).
   // A session with no folder has its scratch there, which is not shown.
   const folder = session?.noFolder ? NO_FOLDER : folderLabel(turn.folder, turn.folderRef, folders);
+  const machine = turn.machine && machineName(turn.machine);
   const prompt = promptLabel(turn);
 
   // How the turn continued, from its turn.started: the chat no longer shows it.
@@ -341,6 +345,12 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
             <div className="fold">
               <span>Folder</span>
               <b title={folder}>{folder}</b>
+            </div>
+          )}
+          {machine && (
+            <div className="mach">
+              <span>Machine</span>
+              <b title={machine}>{machine}</b>
             </div>
           )}
         </div>

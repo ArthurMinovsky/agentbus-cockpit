@@ -128,6 +128,8 @@ export interface Turn {
   // The reference of the person's folder (turn.started folder_ref): GET
   // /api/v0/folders gives its name. Absent in older records.
   folderRef?: string;
+  // The machine it ran or runs on (con_). Absent when not known, and in a file.
+  machine?: string;
   // From the turn's turn.started: who started it when the person did not.
   // kind result: AgentBus delivered the result of work this session asked
   // for, and the prompt is that result. kind asked: another session's turn

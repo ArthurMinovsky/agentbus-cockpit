@@ -157,6 +157,7 @@ function turnRow(t: ApiTurn, n: number): Turn {
     key: t.idempotency_key || undefined,
     folder: t.folder || undefined,
     folderRef: t.folder_ref || undefined,
+    machine: t.machine || undefined,
     origin: turnOrigin(t.origin),
     retry: t.origin?.kind === 'retry' || undefined,
     state: t.state,

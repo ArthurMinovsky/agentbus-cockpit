@@ -35,7 +35,7 @@ below); the new ones are in `ref/frontend/`.
    list. "+ New" is beside the open sub-panel's title. Each keeps its own
    address. The panels are Cockpit, Library (Agents, Programs,
    Integrations), Keys (API keys, Models, Tokens), Packages (Agents,
-   Integrations), and Machines (Machines, Queue).
+   Integrations), and Machines (Machines, Turns).
    **Installed and installable never mix.** Library holds what is
    installed. Packages is the catalog of what can be.
    **A key is in Keys.** An integration's token too: its row names the

@@ -50,6 +50,7 @@ import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
 import { listsOf, StreamWish, useListFeed, useListRead } from './data/listEvents';
+import { machineName, manyMachines } from './data/machines';
 import { useQueue } from './data/useJobs';
 import { useCommands } from './data/commands';
 import { addRun } from './data/shell';
@@ -1425,6 +1426,9 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   );
   // The runners, with the machines that wait to join.
   const runners = useRunners(loadRunners, feed, page === 'machines');
+  const nameOfMachine = useCallback((id: string) => machineName(id, runners.runners), [runners.runners]);
+  // Not before the list is read, or failed to be: a map with one machine names none.
+  const severalMachines = (runners.runners !== undefined || runners.error !== null) && manyMachines(runners.runners, tree.machines);
   const firstStep =
     canStart && allSessions
       ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, runners.runners)
@@ -2432,6 +2436,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           tree={tree}
           agents={savedAgents}
           archived={showArchived}
+          machineName={severalMachines ? nameOfMachine : undefined}
           // A node opens its session in the cockpit, as a card click does.
           onOpen={(id) => {
             setDraft(null);
@@ -2671,7 +2676,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           listsEvery={keysApi && (() => listsEverySession(keysApi))}
           archive={removes ? archive(sessionView.id) : undefined}
           archiveRemoves={dataSource.archiveRemoves ? () => dataSource.archiveRemoves!() : undefined}
-          machineName={(id) => runners.runners?.find((r) => r.id === id || r.machine === id)?.name ?? id}
+          machineName={nameOfMachine}
           onExport={exportSession}
           hidden={columns.narrow && columns.column !== 'convo'}
           commands={commandsBySession[sessionView.id]}
@@ -2801,6 +2806,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         sessionCostComplete={sessionView?.cost_complete}
         agentName={nameOf(author.id || sessionView?.agent)}
         agentTip={tipOf(author.id)}
+        machineName={nameOfMachine}
         callId={selectedCallId}
         onLevel={(l) => (l === 'session' ? selectSessionLevel() : setLevel(l))}
         onSelectTurn={selectTurnLevel}

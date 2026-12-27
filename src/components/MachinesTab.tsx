@@ -19,6 +19,7 @@ import { Row, RowAction, Rows } from './Row';
 import { cantCheck, ineligibleWords, loginOf } from './SignInDot';
 import { useWorkspaces, WorkspacesApi, WorkspacesTable } from './Workspaces';
 import { FolderInfo } from '../data/folders';
+import { machineName } from '../data/machines';
 import { harnessName, LOADING, STATE } from '../words';
 
 // The parts of the Machines page (/machines), which was the Runners page: every machine, one runner each, with the machines
@@ -128,7 +129,7 @@ export function useMachines(m: MachinesProps | undefined): { list: React.ReactNo
       }
     />
   ) : null;
-  return { list, detail, queue: <Queue queue={queue} /> };
+  return { list, detail, queue: <Queue queue={queue} runners={runners} /> };
 }
 
 // The machines, one row each: its CLIs logged in, its turns at once (set
@@ -575,9 +576,9 @@ const RunnerDetail: React.FC<{
 
 // Queue is the turns still waiting for a runner, and those running now: two
 // groups, each under its heading.
-const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined } }> = ({ queue }) => {
+const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined }; runners: RunnersState['runners'] }> = ({ queue, runners }) => {
   const now = useNow(!!queue?.turns.some((t) => t.state === 'submitted' && t.not_before));
-  if (!queue) return <p className="empty rn-queue-all">This service keeps no queue.</p>;
+  if (!queue) return <p className="empty rn-queue-all">This service keeps no turns.</p>;
   const waiting = queue.turns.filter((t) => t.state === 'submitted');
   const running = queue.turns.filter((t) => turnAtWork(t.state));
   // A queue view is built from GET /turns, which carries facts only. It names
@@ -594,6 +595,13 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
       </div>
     </>
   );
+  // An older service never says the machine: turns ran, and none names one.
+  const told = queue.turns.some((t) => t.machine) || !queue.turns.some((t) => t.started);
+  const where = (t: ApiTurn) => (
+    <td className="rn-where" data-col="Machine">
+      {t.machine ? machineName(t.machine, runners) : told && t.state === 'submitted' ? <span className="dim">not decided yet</span> : '—'}
+    </td>
+  );
   return (
     <div className="rn-queue-all">
       {queue.error && <Notice kind="error">{queue.error}</Notice>}
@@ -603,6 +611,7 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
           <thead>
             <tr>
               <th>Turn</th>
+              <th>Machine</th>
               <th>Why it waits</th>
               <th>Asked</th>
             </tr>
@@ -611,10 +620,11 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
             {waiting.map((t) => (
               <tr key={t.id} data-turn={t.id}>
                 <td>{what(t)}</td>
-                <td className="dim">
+                {where(t)}
+                <td className="dim" data-col="Why it waits">
                   {waitWord(waitOf(t), now) ?? (t.ahead ? `${plural(t.ahead, 'earlier turn')} of its session` : 'for a free runner')}
                 </td>
-                <td className="t">{formatAgo(t.asked) || '—'}</td>
+                <td className="t" data-col="Asked">{formatAgo(t.asked) || '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -628,6 +638,7 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
           <thead>
             <tr>
               <th>Turn</th>
+              <th>Machine</th>
               <th>Started</th>
             </tr>
           </thead>
@@ -635,7 +646,8 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
             {running.map((t) => (
               <tr key={t.id} data-turn={t.id}>
                 <td>{what(t)}</td>
-                <td className="t">{formatAgo(t.started) || '—'}</td>
+                {where(t)}
+                <td className="t" data-col="Started">{formatAgo(t.started) || '—'}</td>
               </tr>
             ))}
           </tbody>

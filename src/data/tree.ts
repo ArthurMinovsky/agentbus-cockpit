@@ -43,6 +43,8 @@ export interface TreeNode {
   sinceMs?: number;
   // The queued turn it waits for, when submitted: it may have a start time.
   wait?: TurnWait;
+  // The machine it is on (con_), from the turn list. Absent when not known.
+  machine?: string;
   // Its queued and running turns, as the turn list has them: what Stop stops.
   turns: string[];
   // When nothing is under way: how its latest turn ended, from the turn list
@@ -54,6 +56,8 @@ export interface WorkTree {
   // The sessions nobody in the list asked for, in the list's own order.
   roots: TreeNode[];
   node: (id: string) => TreeNode | undefined;
+  // The machines its sessions are on, by id.
+  machines: ReadonlySet<string>;
 }
 
 // A session the person started: not asked for by another session, and not a
@@ -68,31 +72,40 @@ export function isCommand(s: Pick<SessionSummary, 'agent' | 'first_agent'>): boo
   return (s.first_agent || s.agent) === SHELL;
 }
 
-function own(s: SessionSummary, turns: ApiTurn[]): Pick<TreeNode, 'doing' | 'sinceMs' | 'turns' | 'ended' | 'wait'> {
+// Where a session is: the machine of its turn at work, else of its next one,
+// else of the last turn that ran. A queued turn with none may still go to any
+// machine, so an earlier turn's does not stand in for it.
+function machineOf(s: SessionSummary, turns: ApiTurn[], now?: ApiTurn): string | undefined {
+  const ran = [...turns].sort((a, b) => (b.number ?? 0) - (a.number ?? 0)).find((t) => t.machine);
+  return (now ?? ran)?.machine || s.runner || undefined;
+}
+
+function own(s: SessionSummary, turns: ApiTurn[]): Pick<TreeNode, 'machine' | 'doing' | 'sinceMs' | 'turns' | 'ended' | 'wait'> {
   const atWork = turns.find((t) => turnAtWork(turnState(t.state)));
   // Its next turn: one that may start now runs before one with a start time.
   const allQueued = turns.filter((t) => turnState(t.state) === 'submitted');
   const queued = allQueued.find((t) => !t.not_before) ?? allQueued[0];
   const stop = turns.filter((t) => turnAtWork(turnState(t.state)) || turnState(t.state) === 'submitted').map((t) => t.id);
+  const machine = machineOf(s, turns, atWork ?? queued);
   const at = (v?: string) => {
     const ms = v ? Date.parse(v) : NaN;
     return isNaN(ms) ? undefined : ms;
   };
-  if (atWork) return { doing: 'working', sinceMs: at(atWork.started), turns: stop };
-  if (queued) return { doing: 'submitted', sinceMs: at(queued.asked), turns: stop, wait: waitOf(queued) };
+  if (atWork) return { machine, doing: 'working', sinceMs: at(atWork.started), turns: stop };
+  if (queued) return { machine, doing: 'submitted', sinceMs: at(queued.asked), turns: stop, wait: waitOf(queued) };
   // The turn list holds the session's latest turn, and it is over.
   const newest = Math.max(0, ...turns.map((t) => t.number ?? 0));
   if (newest > 0 && newest >= (s.turns ?? 0)) {
     const last = turnState(turns.find((t) => t.number === newest)?.state);
-    return { doing: 'done', turns: stop, ...(last ? { ended: last } : {}) };
+    return { machine, doing: 'done', turns: stop, ...(last ? { ended: last } : {}) };
   }
   // Otherwise the turn list does not hold the latest turn yet (it holds the
   // newest turns only, read a moment after an event): the row's own state, kept
   // current by the stream.
   const row = turnState(s.state);
-  if (row === 'working' || s.open) return { doing: 'working', turns: stop };
-  if (row === 'submitted') return { doing: 'submitted', turns: stop };
-  return { doing: 'done', turns: stop };
+  if (row === 'working' || s.open) return { machine, doing: 'working', turns: stop };
+  if (row === 'submitted') return { machine, doing: 'submitted', turns: stop };
+  return { machine, doing: 'done', turns: stop };
 }
 
 // The tree of every session in sessions. turnsOf gives a session's turns from
@@ -132,7 +145,8 @@ export function workTree(sessions: SessionSummary[], turnsOf?: (session: string)
     return n.live;
   };
   for (const r of roots) settle(r);
-  return { roots, node: (id) => byId.get(id) };
+  const machines = new Set([...byId.values()].flatMap((n) => n.machine ?? []));
+  return { roots, node: (id) => byId.get(id), machines };
 }
 
 // The sessions a session asked that are still under way: one level, for its
