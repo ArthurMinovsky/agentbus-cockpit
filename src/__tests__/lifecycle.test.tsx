@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AgentsColumn } from '../components/AgentsColumn';
 import { archiveLine } from '../components/ConvoColumn';
-import type { KeyMade } from '../data/apiKeys';
 import { archiveFacts, archiveReason, archiveRemoves, diskSize } from '../data/lifecycle';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { CockpitEvent, DataSource, RunnerInfo, SavedAgent, SessionSummary } from '../types';
@@ -312,23 +311,14 @@ describe('Remove an agent', () => {
     return said;
   }
 
-  it('says which automations stop with its key, and asks nothing for one with no key', async () => {
-    const asked: string[] = [];
-    const say = async (key_id: string | undefined, made: () => Promise<unknown>) => {
-      const read = (id: string) => (asked.push(id), made()) as Promise<KeyMade>;
-      const r = await render(<AgentsColumn foot={{ nav: {} }} agents={[{ ...agent(), key_id } as SavedAgent]} onRemoveAgent={async () => {}} keyMade={read} />);
-      await click(r.container.querySelector('.act-remove'));
-      const said = [...r.container.querySelectorAll('.ag-remove-ask :is(.form-warn, .form-error)')].map((p) => p.textContent);
-      r.unmount();
-      return said;
-    };
-    const ends = (automations?: string[]) => async () => ({ ends: { keys: [], agents: [], ons: [], automations }, goes_on: { turns: [], ons: [] } });
-    expect(await say('key_1', ends(['gap_scan', 'tidy']))).toEqual(['This stops 2 automations: gap_scan, tidy.']);
-    expect(await say('key_1', ends())).toEqual([]);
-    expect(await say('key_1', () => Promise.reject(new Error('your key does not allow this')))).toEqual(['your key does not allow this']);
-    expect(asked).toEqual(['key_1', 'key_1', 'key_1']);
-    expect(await say(undefined, ends(['x']))).toEqual([]);
-    expect(asked.length).toBe(3);
+  it('asks nothing for one with no key of its own, and removes it', async () => {
+    const made = vi.fn();
+    const removed: string[] = [];
+    const r = await render(<AgentsColumn foot={{ nav: {} }} agents={[agent()]} onRemoveAgent={async (id) => void removed.push(id)} keyMade={made} />);
+    await click(r.container.querySelector('.act-remove'));
+    await click(r.container.querySelector('.confirm-go'));
+    expect(made).not.toHaveBeenCalled();
+    expect(removed).toEqual(['a_1']);
   });
 
   it('says what goes and that it cannot be undone, and speaks of a home only when it has its own', async () => {

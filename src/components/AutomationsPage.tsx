@@ -108,7 +108,7 @@ function useSlow(wait: boolean): boolean {
 
 const runStatus = (r: RunFacts) => <Status state={turnState(r.state)} reason={r.error} />;
 
-export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; feed?: ListFeed; agents?: SavedAgent[] }> = ({ source, feed, agents, titleOf, onOpenSession, ...foot }) => {
+export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; feed?: ListFeed; agents?: SavedAgent[]; keys?: boolean }> = ({ source, feed, agents, keys, titleOf, onOpenSession, ...foot }) => {
   const [hash, setHash] = useHash();
   const at = hash.slice(1);
   const [api, setApi] = useState<AutomationsApi | null>(null);
@@ -213,7 +213,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
         <InfoPanel key={drawn.at} title={drawn.name ? drawn.view?.package.title ?? titleOfName(drawn.name) : 'Run'} onClose={close}>
           <ReadError error={pick.error} onAgain={pick.reload} />
           {!drawn.view && !drawn.error && <Notice kind="warn">It is not here now: it was removed, or your key may not read it.</Notice>}
-          {drawn.view && <About of={drawn.view} startsOf={startsOf} agent={agents?.find((a) => a.key_id && a.key_id === drawn.view!.key)?.name} />}
+          {drawn.view && <About of={drawn.view} startsOf={startsOf} agent={agents?.find((a) => a.key_id && a.key_id === drawn.view!.key)?.name} keys={keys} />}
           {(drawn.runs || drawn.run) && api && (
             <InfoPart title="Runs">
               <Runs
@@ -330,7 +330,9 @@ const About: React.FC<{
   of: AutomationView;
   startsOf: (on: AutomationFacts['on'], given: Record<string, unknown>) => string | undefined;
   agent?: string;
-}> = ({ of: v, startsOf, agent }) => {
+  // The service has keys.
+  keys?: boolean;
+}> = ({ of: v, startsOf, agent, keys }) => {
   const say = (of: AutomationFacts['on']) => startsOf(of, givenInputs(v));
   const ended = v.ended_starts ?? [];
   const on = liveStarts(v.package.on, ended);
@@ -359,13 +361,15 @@ const About: React.FC<{
             v.key ? (
               <>
                 {agent && `The key of ${agent}, `}
-                <KeyLinks text={v.key} />
+                <code>
+                  <KeyLinks text={v.key} />
+                </code>
               </>
             ) : (
-              'A key your key may not read'
+              keys && 'A key your key may not read'
             ),
           ],
-          ['Acts with', [own && 'That key', on.call && (own ? 'when called, the key of who calls it' : 'The key of who calls it')].filter(Boolean).join('; ')],
+          ['Acts with', (v.key || keys) && [own && 'That key', on.call && (own ? 'when called, the key of who calls it' : 'The key of who calls it')].filter(Boolean).join('; ')],
           ['Version', `v${v.package.version}`],
           ['Added', formatWhen(v.added)],
         ]}

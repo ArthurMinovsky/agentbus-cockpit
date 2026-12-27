@@ -5,13 +5,14 @@ import { PlanUsage, planLine, usageOf } from './PlanUsage';
 import { AgentStatus, signInOf } from './SignInDot';
 import { FoldButton, NewButton } from './Controls';
 import { ConfirmDialog } from './Dialog';
-import { KeyEnds } from './KeyEnds';
+import { EndKeyDialog } from './KeyEnds';
 import { CopyButton } from './Icons';
 import { Facts, InfoPanel, InfoPart, LongText } from './InfoPanel';
 import { PageFrame } from './PageFrame';
 import { Row, RowAction, Rows } from './Row';
 import { agentHome, HOME_WORD } from '../data/agentHome';
 import type { ApiKeysApi } from '../data/apiKeys';
+import type { ListFeed } from '../data/listEvents';
 import { AGENT_MODE_WORD, agentMode, BOX_WORD } from '../data/agentMode';
 import { formatWhen } from '../utils/format';
 import { AGENT_HELP, harnessName } from '../words';
@@ -33,6 +34,8 @@ interface AgentsListProps {
   onRemoveAgent?: (agentId: string) => Promise<void>;
   // What ends with a key: an agent's ends with it.
   keyMade?: ApiKeysApi['made'];
+  // Says when that changed.
+  feed?: ListFeed;
   // The subscriptions control keeps (GET /api/v0/subscriptions), for how
   // much of each agent's plan is left; undefined before
   // the first read, null when the service keeps none.
@@ -54,6 +57,7 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
   onEditAgent,
   onRemoveAgent,
   keyMade,
+  feed,
   subscriptions,
   secrets,
   machines,
@@ -100,27 +104,37 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
           })}
         </Rows>
       )}
-      {removing && onRemoveAgent && (
-        <ConfirmDialog
-          className="ag-remove-ask"
-          title={`Remove ${removing.name}?`}
-          line={
-            <>
-              <p>
-                This removes its key{agentHome(removing) === 'agent' && ' and its own home'}, and its sessions take no more turns; their history stays.
-              </p>
-              <p>This cannot be undone.</p>
-              {keyMade && removing.key_id && <KeyEnds id={removing.key_id} made={keyMade} />}
-            </>
-          }
-          action="Remove"
-          busyAction="Removing…"
-          onConfirm={() => onRemoveAgent(removing.id)}
-          onClose={() => setRemoving(null)}
-        />
-      )}
+      {removing && onRemoveAgent && <RemoveAgentDialog agent={removing} onRemove={onRemoveAgent} made={keyMade} feed={feed} onClose={() => setRemoving(null)} />}
     </>
   );
+};
+
+// Its key ends with it, so it says all that ends with that. An agent with no key
+// of its own is from a service without them.
+const RemoveAgentDialog: React.FC<{ agent: SavedAgent; onRemove: (id: string) => Promise<void>; made?: ApiKeysApi['made']; feed?: ListFeed; onClose: () => void }> = ({
+  agent: a,
+  onRemove,
+  made,
+  feed,
+  onClose,
+}) => {
+  const ask = {
+    className: 'ag-remove-ask',
+    title: `Remove ${a.name}?`,
+    line: (
+      <>
+        <p>
+          This removes its key{agentHome(a) === 'agent' && ' and its own home'}, and its sessions take no more turns; their history stays.
+        </p>
+        <p>This cannot be undone.</p>
+      </>
+    ),
+    action: 'Remove',
+    busyAction: 'Removing…',
+    onConfirm: () => onRemove(a.id),
+    onClose,
+  };
+  return made && a.key_id ? <EndKeyDialog {...ask} id={a.key_id} made={made} feed={feed} agent /> : <ConfirmDialog {...ask} />;
 };
 
 // AgentPane is an agent's detail in the right pane of the Agents page.

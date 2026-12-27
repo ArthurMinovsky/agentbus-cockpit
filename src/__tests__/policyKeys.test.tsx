@@ -475,6 +475,7 @@ describe('revoking a key', () => {
       await click(row(c, NONE.id).querySelector('.act-remove'));
       await flushTurns();
       expect(ask(c)!.querySelector('.key-ends')).not.toBeNull();
+      expect(ask(c)!.querySelector<HTMLButtonElement>('.confirm-go')!.disabled).toBe(false);
       const said = ask(c)!.querySelector('.form-warn')?.textContent;
       unmountAll();
       return said;

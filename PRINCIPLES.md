@@ -152,9 +152,9 @@ keeps its remove, since a leaked key must be stoppable.
 | Integration | Yes | Its tools and its token | Add it from Packages, set the token again in Keys |
 | Machine | When offline | Its work and its sessions | Run `agentbus join` on it |
 | Session | Archive | Its row, and work in its copy not applied, unless another open session shares the copy | Unarchive it |
-| API key | Yes | The key and every key below it | It cannot: make a new key |
-| Agent | Yes | Its key, its own home if it has one, and new turns in its sessions | It cannot |
+| API key | Yes | The key and every key below it, with their agents, their automations and the runs of those | It cannot: make a new key |
+| Agent | Yes | Its key and all that ends with that, its own home if it has one, and new turns in its sessions | It cannot |
 | An agent's own key | No | | It ends with its agent, on Agents |
-| Automation | Yes | Its schedule, its own key, and its runs at work | Add its file again |
+| Automation | Yes | All that starts it, and its runs at work. The key it belongs to stays | Add its file again |
 | Program | No, for now | | From 0.7.6 programs are packages, added and removed like the others |
 | Package | Nothing to remove | | It is a list of what can be added |

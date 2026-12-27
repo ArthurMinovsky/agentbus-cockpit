@@ -71,6 +71,8 @@ export interface OpenTurn {
 export interface MadeOn {
   id: string;
   event: string;
+  // The automation it starts.
+  automation?: string;
   session: string;
 }
 
@@ -216,7 +218,8 @@ function ruleWords(r: PolicyRule): string {
     (r.except === undefined || (Array.isArray(r.except) && r.except.every((x) => typeof x === 'string'))) &&
     Object.keys(r).every((k) => k === 'action' || k === 'on' || k === 'except');
   if (!known) return JSON.stringify(r);
-  const on = r.on ? ` on ${objectWords(r.on)}` : '';
+  // What makes a new thing says so itself.
+  const on = r.on && !(r.on.endsWith('::') && /^create|^registerOn$/.test(r.action)) ? ` on ${objectWords(r.on)}` : '';
   const except = r.except?.length ? ` (except ${r.except.map(skipWords).join(', ')})` : '';
   return `${actionWords(r.action)}${on}${except}`;
 }

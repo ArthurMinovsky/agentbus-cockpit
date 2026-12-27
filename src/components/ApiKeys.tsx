@@ -22,13 +22,14 @@ import {
   writtenPolicy,
   KEY_ID,
 } from '../data/apiKeys';
+import type { ListFeed } from '../data/listEvents';
 import { setLeaveGuard } from '../page';
 import { formatWhen } from '../utils/format';
 import type { FootProps } from './ColumnFoot';
 import { Cost } from './Cost';
 import { Button, FieldLabel, NewButton, SaveReset, Seg, Switch } from './Controls';
-import { ConfirmDialog, Dialog, DialogActions } from './Dialog';
-import { KeyEnds } from './KeyEnds';
+import { Dialog, DialogActions } from './Dialog';
+import { EndKeyDialog } from './KeyEnds';
 import { AgentIcon, CopyButton, KeyIcon, SignInIcon, Status } from './Icons';
 import { Facts, InfoPanel } from './InfoPanel';
 import { Loading, Notice, WithCode } from './Notice';
@@ -204,6 +205,8 @@ export const notListed = (id: string) => `The key ${id} is not in the list: it w
 export const ApiKeysPage: React.FC<
   FootProps & {
     api: ApiKeysApi;
+    // Says when what ends with a key changed.
+    feed?: ListFeed;
     // Whether this service's keys hold lines: undefined until it says, and
     // false shows no list.
     offered?: boolean;
@@ -214,7 +217,7 @@ export const ApiKeysPage: React.FC<
     // Opens an agent on the Agents page, the one place it is removed.
     onOpenAgent?: (id: string) => void;
   }
-> = ({ api, offered, onOpenTurn, agents, drafts: held, onOpenAgent, ...foot }) => {
+> = ({ api, feed, offered, onOpenTurn, agents, drafts: held, onOpenAgent, ...foot }) => {
   const [own] = useState<LineDrafts>(() => new Map());
   const drafts = held ?? own;
   const [list, setList] = useState<ApiKey[] | null>(null);
@@ -350,7 +353,7 @@ export const ApiKeysPage: React.FC<
         }
       />
       {revoking && list && (
-        <RevokeDialog k={revoking} name={keyName(revoking, agents)} me={me} api={api} onOpenTurn={onOpenTurn} onDone={reload} onClose={() => setRevoking(null)} />
+        <RevokeDialog k={revoking} name={keyName(revoking, agents)} me={me} api={api} feed={feed} onOpenTurn={onOpenTurn} onDone={reload} onClose={() => setRevoking(null)} />
       )}
       {making && <NewKeyDialog api={api} onSent={reload} onClose={() => setMaking(false)} />}
     </>
@@ -402,79 +405,45 @@ const EndsWith: React.FC<{ agent: string; name?: string; onOpen?: (id: string) =
     <>With its agent, {name ?? agent}.</>
   );
 
-// Revoke asks once, after it has read what would end (GET /keys/{id}/made):
-// the keys and agents below it, from their next use, and apart from that the
-// turns that go on, each with a link to where Stop is.
-export const RevokeDialog: React.FC<{
+// Remove asks once, after it has said what ends with the key (EndKeyDialog).
+const RevokeDialog: React.FC<{
   k: ApiKey;
   // What the key is called on screen.
-  name?: string;
+  name: string;
   me: ApiKey | null;
   api: Pick<ApiKeysApi, 'made' | 'revoke'>;
+  feed?: ListFeed;
   onOpenTurn?: (session: string) => void;
   onDone: () => void;
   onClose: () => void;
-}> = ({ k, name, me, api, onOpenTurn, onDone, onClose }) => {
-  const line = (
-    <>
-      <p>
-        It stops working now, with every key below it.
-      </p>
-      <p>This cannot be undone: make a new key instead.</p>
-      <KeyEnds id={k.id} made={api.made}>
-        {({ ends, goes_on: { turns } }) => (
-          <div className="kvs key-ends">
-            <span>Ends</span>
-            <span>
-              {ends.keys.length + ends.agents.length === 0
-                ? 'Nothing below it.'
-                : [...ends.keys.map((x) => `key ${x.name}, ${x.id}`), ...ends.agents.map((a) => `agent ${a.name}`)].join('; ')}
-              {ends.ons.length ? `; ${ends.ons.length} on${ends.ons.length === 1 ? '' : 's'}` : ''}
-            </span>
-            <span>Goes on</span>
-            <span className="key-goes-on">
-              {turns.length === 0
-                ? 'No turn it asked for is running or waiting.'
-                : turns.map((t, i) => (
-                    <React.Fragment key={t.id}>
-                      {i > 0 && '; '}
-                      {onOpenTurn ? (
-                        <Button kind="link" className="key-open-turn" onClick={() => onOpenTurn(t.session)}>
-                          {t.id}
-                        </Button>
-                      ) : (
-                        <code>{t.id}</code>
-                      )}{' '}
-                      ({t.state})
-                    </React.Fragment>
-                  ))}
-              {turns.length > 0 && '. Open one to stop it.'}
-            </span>
-          </div>
-        )}
-      </KeyEnds>
-    </>
-  );
-  return (
-    <ConfirmDialog
-      className="key-revoke-ask"
-      title={`Remove ${name ?? k.name}?`}
-      line={line}
-      warn={endsMe(k, me) ? <WithCode text={`This cockpit is signed in with ${me?.id === k.id ? 'this key' : 'a key below it'}. Removing it signs you out here. Run \`agentbus open\` for a new sign-in link.`} /> : undefined}
-      action="Remove"
-      busyAction="Removing…"
-      onConfirm={async () => {
-        try {
-          await api.revoke(k.id);
-        } finally {
-          // Read after a failure too: another may have revoked it first.
-          onDone();
-        }
-      }}
-      onClose={onClose}
-    />
-  );
-};
+}> = ({ k, name, me, api, feed, onOpenTurn, onDone, onClose }) => (
+  <EndKeyDialog
+    id={k.id}
+    made={api.made}
+    feed={feed}
+    onOpenTurn={onOpenTurn}
+    className="key-revoke-ask"
+    title={`Remove ${name}?`}
+    line={
+      <>
+        <p>It stops working now, with every key below it.</p>
+        <p>This cannot be undone: make a new key instead.</p>
+      </>
+    }
+    warn={endsMe(k, me) ? <WithCode text={`This cockpit is signed in with ${me?.id === k.id ? 'this key' : 'a key below it'}. Removing it signs you out here. Run \`agentbus open\` for a new sign-in link.`} /> : undefined}
+    action="Remove"
+    busyAction="Removing…"
+    onConfirm={async () => {
+      try {
+        await api.revoke(k.id);
+      } finally {
+        // Read after a failure too: another may have revoked it first.
+        onDone();
+      }
+    }}
+    onClose={onClose}
+  />
+);
 
 // How long a make may go unanswered before the person may leave it.
 const SLOW_MS = 15_000;

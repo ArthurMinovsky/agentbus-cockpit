@@ -350,10 +350,12 @@ const ENDS: Record<string, string> = {
 export function endedStarts(on: Starts | null | undefined, ended: EndedStart[], say: (on: Starts) => string | undefined): { words: string; at?: string }[] {
   const out: { starts: Starts; reason?: string; at?: string }[] = [];
   for (const e of ended) {
-    const same = out.find((x) => x.reason === e.reason && (x.at === e.ended || e.start === 'call'));
+    const same = out.find((x) => x.reason === e.reason && (x.at === e.ended || e.start === 'call' || !x.at));
     const starts = { [e.start]: on?.[e.start] };
-    if (same) Object.assign(same.starts, starts);
-    else out.push({ starts, reason: e.reason, at: e.ended });
+    if (same) {
+      Object.assign(same.starts, starts);
+      same.at ??= e.ended;
+    } else out.push({ starts, reason: e.reason, at: e.ended });
   }
   return out.map(({ starts, reason, at }) => {
     const why = ENDS[reason ?? ''];

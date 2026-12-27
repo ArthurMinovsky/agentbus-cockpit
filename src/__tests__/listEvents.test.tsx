@@ -570,7 +570,7 @@ describe('the table', () => {
   });
 
   it('turn.taken changes the turns, the sent messages and the busy counts, and no control needs to name it', () => {
-    expect(listsOf({ kind: 'turn.taken' } as CockpitEvent)).toEqual(['turns', 'sent', 'busy']);
+    expect(listsOf({ kind: 'turn.taken' } as CockpitEvent)).toEqual(['turns', 'sent', 'busy', 'ends']);
     expect(tellsLists(describing([...OLD_KINDS, ...NEW_KINDS]))).toBe(true);
     expect(tellsLists(describing([...OLD_KINDS, 'turn.taken']))).toBe(false);
     expect(tellsMachines(describing([...OLD_KINDS, ...NEW_KINDS]))).toBe(true);

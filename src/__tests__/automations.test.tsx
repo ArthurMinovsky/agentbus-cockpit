@@ -7,7 +7,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit } from '../Cockpit';
 import { AutomationsPage } from '../components/AutomationsPage';
-import { type AutomationsApi, cronWords, endedWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
+import { type AutomationsApi, cronWords, endedStarts, endedWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
 import { type ListFeed, SETTLE_MS } from '../data/listEvents';
 import { formatWhen } from '../utils/format';
 import { click, flush, flushTurns, render, unmountAll } from './helpers';
@@ -491,6 +491,7 @@ describe('what it may do', () => {
     await pick(c);
     const of = fact(pane(c), 'Belongs to')!;
     expect(of.textContent).toBe(KEY);
+    expect(of.querySelector('code a')).not.toBeNull();
     expect(fact(pane(c), 'Acts with')!.textContent).toBe('That key; when called, the key of who calls it');
     expect(pane(c)!.querySelectorAll('a[href^="/keys"]').length).toBe(1);
     await press(of.querySelector('a'));
@@ -511,6 +512,16 @@ describe('what it may do', () => {
     await pick(c);
     expect(fact(pane(c), 'Belongs to')!.textContent).toBe('A key your key may not read');
     expect(pane(c)!.querySelector('a[href^="/keys"]')).toBeNull();
+  });
+
+  it('says nothing of keys on a service without them', async () => {
+    const s = service();
+    s.openapi = { ...OPENAPI, paths: { ...OPENAPI.paths, '/api/v0/keys/me': {} } };
+    Object.assign(s.says.gap_scan, { key: undefined });
+    const c = await open('/automations#gap_scan');
+    expect(fact(pane(c), 'Starts')).toBeDefined();
+    expect(fact(pane(c), 'Belongs to')).toBeUndefined();
+    expect(fact(pane(c), 'Acts with')).toBeUndefined();
   });
 });
 
@@ -627,9 +638,9 @@ describe('Add', () => {
     expect(plan.textContent).toContain('Your key may not see whether these are here: agent Steward.');
     // What the key that adds it must allow, whose it is, and that nobody hears.
     expect([...plan.querySelectorAll(':scope > .nd-note')].map((x) => x.textContent)).toEqual([
-      'start turn on agent Scout, set a schedule or a watch on a new session',
+      'start turn on agent Scout, set a schedule or a watch',
       'It belongs to your key and ends with it. A run that starts by itself acts with your key, and one that is called with the key of who calls it.',
-      'No session hears the result unless an agent calls it: that agent does. Read it on this page, under the run.',
+      "No session hears the result, unless an agent calls it: then that agent's session does. Read it on this page, under the run.",
     ]);
     expect(plan.textContent).not.toMatch(/Its key|The words of the service/);
     expect(go(c).textContent).toBe('Add');
@@ -646,7 +657,7 @@ describe('Add', () => {
   });
 
   it.each([
-    [{ call: {} }, 'A run acts with the key of who calls it.', 'No session hears the result unless an agent calls it: that agent does.'],
+    [{ call: {} }, 'A run acts with the key of who calls it.', "No session hears the result, unless an agent calls it: then that agent's session does."],
     [{ schedule: { every: '1d' } }, 'A run that starts by itself acts with your key.', 'No session hears the result.'],
   ])('says with which key the runs of one started by %j act, and who hears', async (on, key, hears) => {
     const s = service();
@@ -656,6 +667,33 @@ describe('Add', () => {
     await submit(c);
     expect([...c.querySelectorAll('.auto-plan > .nd-note')].map((x) => x.textContent)).toEqual([`It belongs to your key and ends with it. ${key}`, `${hears} Read it on this page, under the run.`]);
     expect(c.querySelector('.auto-plan')!.textContent).not.toContain('must allow');
+  });
+
+  it('says only what holds for every automation when the service leaves its file out', async () => {
+    const s = service();
+    // lines tell that it starts by itself, and are not guessed from.
+    s.plan = { ...PLAN, package: undefined };
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE);
+    await submit(c);
+    expect(go(c).textContent).toBe('Add');
+    expect([...c.querySelectorAll('.auto-plan > .nd-note:not(.auto-needs)')].map((x) => x.textContent)).toEqual([
+      'It belongs to your key and ends with it.',
+      "No session hears the result, unless an agent calls it: then that agent's session does. Read it on this page, under the run.",
+    ]);
+  });
+
+  it.each([{}, { allow: [] }])('says nothing of what your key must allow for the lines %j, and shows a refusal of them', async (lines) => {
+    const s = service();
+    s.plan = { ...PLAN, lines };
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE);
+    await submit(c);
+    expect(c.querySelector('.auto-plan')!.textContent).not.toMatch(/must allow|all its maker may|nothing/);
+    s.plan = { ...PLAN, lines, valid: false, field: 'lines', error: 'refused' };
+    await type(c.querySelector('[name="file"]'), FILE + '\n');
+    await submit(c);
+    expect(alertIn(c.querySelector('.auto-new'))).toBe('refused');
   });
 
   it('has what was typed and the titles of others in the steps, refused or not, and no steps of what is no file', async () => {
@@ -1074,6 +1112,12 @@ describe('the words', () => {
     expect(say([...both])).toBe('No longer starts every day, or when Writer finishes: a run it was added in was stopped. Still starts when called.');
     expect(say([both[0]])).toBe('No longer starts every day: a run it was added in was stopped. Still starts when Writer finishes, or when called.');
     expect(say([{ start: 'schedule' }, { start: 'event', reason: 'withdrawn' }], { schedule: on.schedule, event: on.event })).toBe('No longer starts every day. No longer starts when Writer finishes: that start was removed. Nothing starts it any more.');
+  });
+  it('a call that ended with its key is one with the rest, in any order', () => {
+    const on = { schedule: { every: '1d' }, call: {} };
+    const at = '2026-12-26T10:00:00Z';
+    const byKey = [{ start: 'schedule', reason: 'key_ended', ended: at }, { start: 'call', reason: 'key_ended' }] as const;
+    for (const ended of [[...byKey], [...byKey].reverse()]) expect(endedStarts(on, ended, (x) => startsWords(x, {}, (n) => n, () => undefined))).toEqual([{ words: 'Every day, or when called: the key it belongs to, or one above it, was removed', at }]);
   });
   it('why a start was skipped, and what a step does and waits for', () => {
     expect(skipWords({ reason: 'missed', times: 1 })).toBe('AgentBus was away when it was due');

@@ -402,11 +402,12 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // from the one stream (subscribe, below).
   // Off the cockpit (Apps, Models), and in a hidden tab, the app holds
   // no stream (useTabShown says why). The map keeps it: its nodes come and go with the
-  // sessions. Agents keeps it for each agent's status and plan, Automations for its runs. Machines wants it for its machines and its queue.
+  // sessions. Agents keeps it for each agent's status and plan, Automations for its runs. Machines wants it for its machines and its queue,
+  // API keys for what ends with a key.
   const pageShown = ownPageShown(page, dataSource);
   const tabShown = useTabShown();
   const wish: StreamWish =
-    tabShown && (!pageShown || page === 'agents' || page === 'automations' || page === 'map') ? 'always' : tabShown && page === 'machines' ? 'if-it-tells' : 'no';
+    tabShown && (!pageShown || page === 'agents' || page === 'automations' || page === 'map') ? 'always' : tabShown && (page === 'machines' || page === 'keys') ? 'if-it-tells' : 'no';
   const feed = useListFeed(dataSource, wish);
   // The turn list, read again when the feed says so.
   const queueView = useQueue(queue, feed);
@@ -2421,7 +2422,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     onAddAgent: canKeepAgents ? () => setAgentsDialog({}) : undefined,
     onEditAgent: canKeepAgents && dataSource.updateAgent ? (a: SavedAgent) => setAgentsDialog({ edit: a }) : undefined,
     onRemoveAgent: canKeepAgents && dataSource.removeAgent ? removeAgent : undefined,
-    keyMade: kinds.keys ? keysApi?.made : undefined,
+    keyMade: keysApi?.made,
+    feed,
     subscriptions: subs,
     secrets,
     machines: runners.runners,
@@ -2502,6 +2504,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       <ApiKeysPage
         {...foot}
         api={keysApi!}
+        feed={feed}
         offered={kinds.keys}
         drafts={lineDrafts.current}
         agents={(id) => savedAgents?.find((a) => a.id === id)?.name}
@@ -2520,6 +2523,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         {...foot}
         source={dataSource}
         agents={savedAgents}
+        keys={kinds.keys}
         feed={feed}
         titleOf={titleOf}
         onOpenSession={(id) => {
