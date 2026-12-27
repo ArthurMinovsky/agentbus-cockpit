@@ -1,4 +1,4 @@
-import { anySet, ApiKey, ApiKeysApi, BoxSet, isStale, KeyPolicy, linesByDefault, linesNow, NOTHING_SET, policyWords, pressBox, pressMay, samePolicy, SetLines, withCopyLines } from '../data/apiKeys';
+import { anySet, ApiKey, ApiKeysApi, BoxAt, boxChange, boxless, isStale, KeyPolicy, linesByDefault, LinesAt, linesNow, NOTHING_SET, policyWords, samePolicy, SetLines, withCopyLines } from '../data/apiKeys';
 import { AgentKey, notListed, useAgentKey } from './ApiKeys';
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Button, Combo, ComboChoice, FieldLabel, Option, Seg, Select, Switch } from "./Controls";
@@ -125,9 +125,9 @@ interface FormState {
   home: AgentHome;
   // What the person did to its key's lines.
   lines: SetLines;
-  // The box as it was when the key's lines were last right for it: the agent's,
-  // or a save's whose agent then failed.
-  boxWas: Pick<FormState, "box" | "mode">;
+  // What a half-done save did to the key: its lines as they were, and as it left
+  // them. While the key holds the latter, the form works on from the former.
+  wrote?: { from: LinesAt; to: LinesAt };
   // Of the two saves, the one that went through while the other did not.
   half?: "key" | "agent";
   // The agent as a save left it whose key then failed.
@@ -137,16 +137,8 @@ interface FormState {
   unread?: { was?: KeyPolicy };
 }
 
-// Whether its turns run with no box: a copy keeps the box.
-const boxless = (f: Pick<FormState, "box" | "mode">) => f.box === "none" && f.mode !== "copy";
-// Whether some of them may: those of asker do when whoever asks has none.
-const mayBoxless = (f: Pick<FormState, "box" | "mode">) => f.box !== "" && f.mode !== "copy";
-// The box as the key's lines follow it. On is a change once its turns have none;
-// off only when the person took the ask back, never by a change of the mode.
-const boxSet = (f: FormState): BoxSet => ({
-  none: mayBoxless(f),
-  set: boxless(f) && !boxless(f.boxWas) ? true : f.boxWas.box && !f.box ? false : undefined,
-});
+// p once the service has saved its agent as Copy: it adds Copy's lines.
+const copied = (p: LinesAt): LinesAt => ({ policy: withCopyLines(p.policy), at: { ...p.at, mode: "copy" } });
 
 // holdsModel is whether an agent can be made on a harness: some access
 // reaches a model. One whose every access is kind none (the shell, which
@@ -205,13 +197,13 @@ function freshForm(harnesses: Harness[]): FormState {
     box: "",
     home: DEFAULT_AGENT_HOME,
     lines: NOTHING_SET,
-    boxWas: { box: "", mode: DEFAULT_AGENT_MODE },
   };
 }
 
+// The box and the mode a saved agent has.
+const boxOf = (a?: SavedAgent): BoxAt => ({ box: a?.box ?? "", mode: agentMode(a) ?? "" });
+
 function formOf(a: SavedAgent): FormState {
-  const mode = agentMode(a) ?? "";
-  const box = a.box ?? "";
   return {
     harness: a.harness,
     access: a.access,
@@ -222,11 +214,9 @@ function formOf(a: SavedAgent): FormState {
     // All of a saved agent is as a person set it.
     set: { access: true, model: true, description: true, mode: true },
     description: a.description ?? "",
-    mode,
-    box,
+    ...boxOf(a),
     home: agentHome(a),
     lines: NOTHING_SET,
-    boxWas: { box, mode },
   };
 }
 
@@ -452,15 +442,21 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   // an agent that goes to Copy.
   const agentNow = form?.agentSaved ?? edit;
   const toCopy = !!agentNow && agentMode(agentNow) !== "copy" && form?.mode === "copy";
-  const heldLines = (p: KeyPolicy) => (toCopy ? withCopyLines(p) : p);
-  const byDefault = editing ? heldLines(key.k?.policy ?? {}) : linesByDefault(form?.mode ?? DEFAULT_AGENT_MODE, pkg?.needs?.policy);
+  // Where the form's lines start, for a key that holds these: as they were before
+  // its own half-done save, unless someone changed them since.
+  const startOf = (held: KeyPolicy): LinesAt =>
+    !form?.wrote ? { policy: held, at: boxOf(edit) } : samePolicy(held, form.wrote.to.policy) ? form.wrote.from : { policy: held, at: form.wrote.to.at };
+  const start = editing ? startOf(key.k?.policy ?? {}) : { policy: linesByDefault(form?.mode ?? DEFAULT_AGENT_MODE, pkg?.needs?.policy), at: boxOf() };
+  const base = toCopy ? { ...start, policy: withCopyLines(start.policy) } : start;
   const set = form?.lines ?? NOTHING_SET;
-  const box: BoxSet = form ? boxSet(form) : { none: false };
-  const lines = linesNow(set, byDefault, box);
+  const now: BoxAt = form ?? boxOf(edit);
+  const lines = linesNow(set, base, now);
   // The lines it is to hold, when they are not what it would hold anyway.
-  const wanted: KeyPolicy | null = "policy" in lines && !samePolicy(lines.policy, byDefault) ? lines.policy : null;
-  // A change of its lines waits for the key: it is made from what the key holds.
-  const keyWaits = !!edit?.key_id && !!keys && (anySet(set) || box.set !== undefined) && key.offered !== false && !key.read && !key.error;
+  const wanted: KeyPolicy | null = "policy" in lines && !samePolicy(lines.policy, base.policy) ? lines.policy : null;
+  // What the person did changes the key's lines, so it takes a key that was read.
+  const boxChanged = boxChange(base.at, now) !== undefined;
+  const needsKey = !!edit?.key_id && !!keys && (anySet(set) || boxChanged);
+  const keyWaits = needsKey && key.offered !== false && !key.read && !key.error;
 
   // The harnesses a package that leaves its harness open takes. One that names a
   // harness which works here has no choice of it.
@@ -530,8 +526,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       setError(lines.why);
       return;
     }
-    if (edit?.key_id && anySet(form.lines) && !key.k?.policy && key.offered && !form.unread) {
-      setError(key.k ? policyWords(undefined).join(" ") : (key.error ?? notListed(edit.key_id)));
+    if (needsKey && !key.k?.policy && key.offered && !form.unread) {
+      setError(key.k ? policyWords(undefined).join(" ") : (key.error ?? notListed(edit!.key_id!)));
       return;
     }
     setBusy(true);
@@ -552,14 +548,15 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       else setError((cur) => cur ?? why ?? (k ? policyWords(undefined).join(" ") : notListed(edit!.key_id!)));
       return null;
     };
-    // Writes k as the form has its lines, if it does not hold them.
-    const writeKey = async (k: ApiKey) => {
-      const next = linesNow(set, k.policy!, box);
+    // Writes k as the form has its lines, worked out from where they start, if it
+    // does not hold them. What it did, or null.
+    const writeKey = async (k: ApiKey, from: LinesAt): Promise<FormState["wrote"] | null> => {
+      const next = linesNow(set, from, now);
       if (!("policy" in next) || samePolicy(next.policy, k.policy!)) return null;
-      const now = await keys!.update(k.id, k.version ?? 1, next.policy);
-      keyWarnings.current = now.warnings ?? [];
-      key.setKey(now);
-      return now.policy ?? next.policy;
+      const put = await keys!.update(k.id, k.version ?? 1, next.policy);
+      keyWarnings.current = put.warnings ?? [];
+      key.setKey(put);
+      return { from, to: { policy: put.policy ?? next.policy, at: { box: form.box, mode: form.mode } } };
     };
     try {
       let k = key.k;
@@ -575,16 +572,18 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
         // The agent first: the service adds Copy's lines to its key as it saves
         // it, and one of them may be a line the person took out.
         const put = await updateAgent(editing, fields(form));
-        setForm((cur) => cur && { ...cur, half: "agent", agentSaved: put, boxWas: { ...cur.boxWas, mode: cur.mode } });
-        k = (await readKey(withCopyLines(k.policy))) ?? undefined;
+        const from = startOf(k.policy);
+        const wrote = { from: copied(from), to: copied({ policy: k.policy, at: form.wrote?.to.at ?? from.at }) };
+        setForm((cur) => cur && { ...cur, half: "agent", agentSaved: put, wrote });
+        k = (await readKey(wrote.to.policy)) ?? undefined;
         if (!k) return;
-        const held = (await writeKey(k)) ?? k.policy!;
+        const held = (await writeKey(k, wrote.from))?.to.policy ?? k.policy!;
         // What the service says of the mode is of both its lines.
         saved = samePolicy(withCopyLines(held), held) ? put : { ...put, warnings: put.warnings?.filter((w) => !w.startsWith("mode: ")) };
       } else {
         // The key first: a change it refuses leaves the agent as it was.
-        const held = k?.policy && ((await writeKey(k)) ?? (form.half === "agent" && k.policy));
-        if (held) setForm((cur) => cur && { ...cur, half: "key", boxWas: { box: cur.box, mode: cur.mode }, lines: "text" in cur.lines ? { ...cur.lines, over: held } : cur.lines });
+        const wrote = k?.policy && (await writeKey(k, startOf(k.policy)));
+        if (wrote || (k?.policy && form.half === "agent")) setForm((cur) => cur && { ...cur, half: "key", wrote: wrote || cur.wrote });
         saved = await updateAgent(editing, fields(form));
       }
     } catch (err) {
@@ -702,9 +701,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   );
 
   // An agent with no mode, or whose box is its asker's, has that as a choice too.
-  const modes: FormState["mode"][] = edit && !agentMode(edit) ? ["", "direct", "copy"] : ["direct", "copy"];
-  const askersBox = edit?.box === "asker";
-  const setBox = (box: AgentBox) => update({ box, lines: box === "asker" ? form!.lines : pressBox(form!.lines, box === "none") });
+  const modes: FormState["mode"][] = agentNow && !agentMode(agentNow) ? ["", "direct", "copy"] : ["direct", "copy"];
+  const askersBox = agentNow?.box === "asker";
 
   // While a save is in flight nothing closes: its answer would land on
   // whatever came next.
@@ -925,19 +923,19 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                         <FieldLabel name="Box" />
                         <Seg
                           label="Box"
-                          help={`${BOX_WORD.asker}: ${AGENT_HELP.boxAsker} ${AGENT_HELP.box}`}
+                          help={(["", "asker", "none"] as const).map((b) => `${BOX_WORD[b]}: ${AGENT_HELP.boxes[b]}`).join(" ")}
                           dataKey="box"
                           value={form.box}
-                          options={(["asker", "", "none"] as const).map((b) => ({ value: b, label: BOX_WORD[b], title: b === "asker" ? AGENT_HELP.boxAsker : AGENT_HELP.box }))}
-                          onChange={(v) => setBox(v as AgentBox)}
+                          options={(["asker", "", "none"] as const).map((b) => ({ value: b, label: BOX_WORD[b], title: AGENT_HELP.boxes[b] }))}
+                          onChange={(v) => update({ box: v as AgentBox })}
                         />
                       </div>
                     ) : (
                       <div className="may-row box-row">
-                        <Switch name="box" label="Runs in a box" title={AGENT_HELP.box} on={form.box !== "none"} onChange={(v) => setBox(v ? "" : "none")} />
+                        <Switch name="box" label="Runs in a box" title={AGENT_HELP.box} on={form.box !== "none"} onChange={(v) => update({ box: v ? "" : "none" })} />
                       </div>
                     ))}
-                  {form.mode === "copy" && form.box && <span className="nd-note box-copy">In a copy the box stays on.{form.box === "none" && " Off counts only for Direct."}</span>}
+                  {form.mode === "copy" && form.box && <span className="nd-note box-copy">In a copy the box stays on.</span>}
                   {boxless(form) && (
                     <Notice kind="warn" className="box-warn">
                       With no box, its commands can write outside your folder.
@@ -964,9 +962,9 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     at={key}
                     keyId={edit?.key_id}
                     lines={lines}
-                    onMay={(action, may) => setForm((cur) => cur && { ...cur, lines: pressMay(cur.lines, action, may, mayBoxless(cur)) })}
+                    onMay={(action, may) => setForm((cur) => cur && { ...cur, lines: { ...cur.lines, may: { ...cur.lines.may, [action]: may } } })}
                     said={error}
-                    onText={(text) => setForm((cur) => cur && { ...cur, lines: { text, over: "text" in cur.lines ? cur.lines.over : byDefault } })}
+                    onText={(text) => setForm((cur) => cur && { ...cur, lines: { typed: { text, over: cur.lines.typed?.over ?? base.policy, at: { box: cur.box, mode: cur.mode } }, may: {} } })}
                   />
                 )}
                 {!keyMoved && typedOver}
@@ -998,7 +996,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
               {keyMoved && key.k && (typedOver || (
                 <Notice kind="warn" className="key-stale">
                   Its lines now, version {key.k.version}: {policyWords(key.k.policy).join(" ")}{" "}
-                  {"text" in form.lines ? "The lines you typed take their place." : anySet(form.lines) ? "The switches you set go on top." : box.set !== undefined && "Your change of the box goes on top."}
+                  {form.lines.typed ? "The lines you typed take their place." : anySet(form.lines) ? "The switches you set go on top." : boxChanged && "Your change of the box goes on top."}
                 </Notice>
               ))}
               <DialogActions>

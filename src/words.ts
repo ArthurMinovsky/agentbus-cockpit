@@ -22,7 +22,11 @@ export const AGENT_HELP = {
   modes: { direct: 'Its edits land in your folder.', copy: 'Its edits land in a copy of your folder.' },
   modeFollows: "Its edits land where its workspace's do: in your folder, or in a copy of it.",
   box: 'The box keeps its commands inside your folder. Turn this off only when a tool it needs cannot run in the box.',
-  boxAsker: 'It runs in the box when the agent that asks it does. When you ask it, it has no box.',
+  boxes: {
+    '': 'The box keeps its commands inside the folder it works in.',
+    none: 'Outside a copy, its commands can write beyond your folder.',
+    asker: 'Outside a copy, it has the box only when the agent that asks it has one.',
+  },
   home: 'Whose setup its turns use: yours, or a home of its own with its own sign-in. It is set when the agent is made and cannot change after.',
   homes: { person: 'Its turns use your setup and your sign-in.', agent: 'Its turns use a home of its own, with its own sign-in.' },
   homeFixed: 'It is set when the agent is made and cannot change after.',

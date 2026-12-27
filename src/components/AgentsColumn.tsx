@@ -12,7 +12,7 @@ import { Row, RowAction, Rows } from './Row';
 import { agentHome, HOME_WORD } from '../data/agentHome';
 import { AGENT_MODE_WORD, agentMode, BOX_WORD } from '../data/agentMode';
 import { formatWhen } from '../utils/format';
-import { harnessName } from '../words';
+import { AGENT_HELP, harnessName } from '../words';
 
 // The agents, in one list: the Agents column of the cockpit, and the Agents
 // page (/agents), with a column for each value. Both have the same rows, "+ New",
@@ -137,7 +137,7 @@ const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void } & Pick<Agen
       <Facts
         of={[
           ['Tool', harnessName(a.harness)],
-          ['Mode', modeWord(a)],
+          ['Mode', modeCell(a, false)],
           ['Access', accessWord(a)],
           ['Model', a.model],
           ['Plan', plan.map((p) => <div key={p.window}>{planLine(p, now)}</div>)],
@@ -231,23 +231,23 @@ const accessWord = (a: SavedAgent) => ACCESS_WORDS[a.access] ?? a.access;
 // A saved agent's mode, access and model, such as "Copy · subscription · haiku".
 const savedLine = (a: SavedAgent) => [modeWord(a), accessWord(a), a.model].filter(Boolean).join(' · ');
 
-const ASKERS_BOX = `box ${BOX_WORD.asker.toLowerCase()}`;
 // Its mode, then its box where that says something: in a copy the box always stays.
-const modeWord = (a: SavedAgent) => {
+const modeParts = (a: SavedAgent): [string, string?] => {
   const m = agentMode(a) ?? '';
-  const box = m === 'copy' ? '' : a.box === 'none' ? ', no box' : a.box === 'asker' ? `, ${ASKERS_BOX}` : '';
-  return AGENT_MODE_WORD[m] + box;
+  const box = { '': undefined, none: 'no box', asker: `box ${BOX_WORD.asker.toLowerCase()}` }[a.box ?? ''];
+  return m === 'copy' || !box ? [AGENT_MODE_WORD[m]] : [AGENT_MODE_WORD[m], box];
 };
+const modeWord = (a: SavedAgent) => modeParts(a).join(', ');
 
-// The same in a column, which would cut its asker's box off: that has its own line.
-const modeCell = (a: SavedAgent) => {
-  const [mode, box] = modeWord(a).split(`, ${ASKERS_BOX}`);
-  return box === undefined ? (
-    mode
-  ) : (
-    <span>
-      {mode},<br />
-      {ASKERS_BOX}
+// The same with what its box means on hover. In a column, which would cut a long one
+// off, the box has its own line.
+const modeCell = (a: SavedAgent, column = true) => {
+  const [mode, box] = modeParts(a);
+  if (!box || (a.mode && a.box === 'none')) return modeWord(a);
+  return (
+    <span title={a.box && AGENT_HELP.boxes[a.box]}>
+      {mode},{column ? <br /> : ' '}
+      {box}
     </span>
   );
 };

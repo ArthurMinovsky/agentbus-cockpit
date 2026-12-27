@@ -11,6 +11,8 @@
 // to the one dialog that shows it: never kept, never logged, and never in an
 // error's words.
 
+import type { AgentBox, WorkspaceMode } from '../types';
+
 // One line: an action (a level, or one action such as startTurn or use), the
 // object it is on (Type::name; * and ** are patterns), and what it skips.
 export interface PolicyRule {
@@ -348,19 +350,31 @@ const sameLines = (a: unknown, b: unknown): boolean =>
 // allow [] differ; forbid absent and forbid [] do not.
 export const samePolicy = (a: KeyPolicy, b: KeyPolicy) => sameLines(a.allow, b.allow) && sameLines(a.forbid ?? [], b.forbid ?? []);
 
-// What a person did to a key's lines in a form, not saved yet, and never the
-// lines that came of it: the switches they set, each with whether it may; or the
-// text they typed, with the lines it was typed over.
-export type SetLines = { may: Partial<Record<Narrow, boolean>> } | { text: string; over: KeyPolicy };
-export const NOTHING_SET: SetLines = { may: {} };
-export const anySet = (s: SetLines) => 'text' in s || Object.keys(s.may).length > 0;
-
-// The box of a form: whether the agent will run with none, and what the person
-// changed of it here. undefined: nothing.
-export interface BoxSet {
-  none: boolean;
-  set?: boolean;
+// What an agent asks for of the box, and its mode: what the box does to its lines.
+export interface BoxAt {
+  box: AgentBox;
+  mode: WorkspaceMode | '';
 }
+
+// Whether its turns run with no box: a copy keeps the box.
+export const boxless = (at: BoxAt) => at.box === 'none' && at.mode !== 'copy';
+
+// What a change of the box does to lines that were right for was: true, a line on
+// permissions skips the box; false, none does; undefined, nothing. Off counts once
+// its turns have no box, and On once it asks for none, never by the mode alone.
+export const boxChange = (was: BoxAt, now: BoxAt): boolean | undefined =>
+  boxless(now) && !boxless(was) ? true : was.box && !now.box ? false : undefined;
+
+// What a person did to a key's lines in a form, not saved yet, and never the
+// lines that came of it: the text they typed, as typed, with the lines it was typed
+// over and the box it was typed under; and the switches they set since, each with
+// whether it may.
+export interface SetLines {
+  typed?: { text: string; over: KeyPolicy; at: BoxAt };
+  may: Partial<Record<Narrow, boolean>>;
+}
+export const NOTHING_SET: SetLines = { may: {} };
+export const anySet = (s: SetLines) => !!s.typed || Object.keys(s.may).length > 0;
 
 export type FormLines = {
   // The lines as text, as typed or as they are now.
@@ -371,34 +385,34 @@ export type FormLines = {
   moved: boolean;
 } & ({ policy: KeyPolicy } | { why: string });
 
-// The lines of a form now, worked out each time from what the person did. base
-// is what the key holds, or gets by default. A typed text is the whole of them;
-// else they are base, then the box, then the switches set.
-export function linesNow(set: SetLines, base: KeyPolicy, box: BoxSet): FormLines {
-  const under = box.set === undefined ? base : withNoBox(base, box.set);
-  if ('text' in set) return { text: set.text, under, moved: !samePolicy(set.over, base), ...writtenPolicy(set.text) };
-  const policy = NARROWS.reduce((p, { action }) => {
-    const may = set.may[action];
-    return may === undefined ? p : withMay(p, action, may, box.none);
-  }, under);
-  return { text: policyText(policy), under, moved: false, policy };
+// Lines, and the box they are right for.
+export interface LinesAt {
+  policy: KeyPolicy;
+  at: BoxAt;
 }
 
-// set after one more press of a switch: after a text was typed, it edits that.
-export function pressMay(set: SetLines, action: Narrow, may: boolean, noBox: boolean): SetLines {
-  if (!('text' in set)) return { may: { ...set.may, [action]: may } };
-  return editText(set, (p) => withMay(p, action, may, noBox));
-}
-
-// set after a press of the box: only a typed text is edited by it, since the
-// form holds the box itself.
-export const pressBox = (set: SetLines, noBox: boolean): SetLines => ('text' in set ? editText(set, (p) => withNoBox(p, noBox)) : set);
-
-function editText(set: { text: string; over: KeyPolicy }, edit: (p: KeyPolicy) => KeyPolicy): SetLines {
-  const read = writtenPolicy(set.text);
-  if (!('policy' in read)) return set;
-  const next = edit(read.policy);
-  return next === read.policy || samePolicy(next, read.policy) ? set : { ...set, text: policyText(next) };
+// The lines of a form now, worked out each time from what was there (base) and what
+// the person chose: the typed text, else base; then the box's change since; then the
+// switches. With no change since it was typed, a text is the same to the letter.
+export function linesNow(set: SetLines, base: LinesAt, now: BoxAt): FormLines {
+  const boxed = (p: KeyPolicy, was: BoxAt) => {
+    const to = boxChange(was, now);
+    return to === undefined ? p : withNoBox(p, to);
+  };
+  const { typed } = set;
+  const under = boxed(base.policy, base.at);
+  const moved = !!typed && !samePolicy(typed.over, base.policy);
+  const read = typed ? writtenPolicy(typed.text) : base;
+  if (typed && 'why' in read) return { text: typed.text, under, moved, why: read.why };
+  const from = (read as { policy: KeyPolicy }).policy;
+  const policy = NARROWS.reduce(
+    (p, { action }) => {
+      const may = set.may[action];
+      return may === undefined ? p : withMay(p, action, may, now.box !== '' && now.mode !== 'copy');
+    },
+    boxed(from, typed?.at ?? base.at),
+  );
+  return { text: typed && samePolicy(policy, from) ? typed.text : policyText(policy), under, moved, policy };
 }
 
 // Whether a key's own lines leave it every session to read. A line of a shape
