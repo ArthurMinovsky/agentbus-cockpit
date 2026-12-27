@@ -49,6 +49,9 @@ const LISTS: Readonly<Record<string, readonly ListName[]>> = {
   'on.removed': ['ons', 'automations'],
   'on.skipped': ['automations'],
   'automation.added': ['automations'],
+  // What starts one ends with its key, or one above it. A key that may not read
+  // the ons hears no on.removed of it.
+  'key.revoked': ['automations'],
   'automation.removed': ['automations'],
   'automation.run.started': ['automations', 'run'],
   'automation.run.ended': ['automations', 'run'],

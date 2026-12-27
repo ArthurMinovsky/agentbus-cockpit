@@ -15,9 +15,7 @@ import {
   RunView,
   skipWords,
   startsWords,
-  stepWords,
   valueText,
-  waitWords,
 } from '../data/automations';
 import type { ListFeed } from '../data/listEvents';
 import { stateWordOf, turnAtWork, turnState } from '../data/turnState';
@@ -27,6 +25,7 @@ import { formatElapsed } from '../data/liveStatus';
 import { formatWhen } from '../utils/format';
 import { useNow } from '../utils/useNow';
 import { NewAutomationDialog, RunDialog } from './AutomationForms';
+import { AutomationSteps } from './AutomationSteps';
 import type { FootProps } from './ColumnFoot';
 import { Button, NewButton } from './Controls';
 import { ConfirmDialog } from './Dialog';
@@ -135,7 +134,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
   const slow = useSlow(waits);
   // The page opens with the detail its address names, not before it.
   const opened = useRef(false);
-  const ready = value !== undefined && (opened.current || !waits || slow);
+  const ready = value !== undefined && (opened.current || !waits || slow || !!pick.error);
   if (ready) opened.current = true;
 
   const [adding, setAdding] = useState(false);
@@ -212,6 +211,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
     } else if (drawn) {
       side = (
         <InfoPanel key={drawn.at} title={drawn.name ? drawn.view?.package.title ?? titleOfName(drawn.name) : 'Run'} onClose={close}>
+          <ReadError error={pick.error} onAgain={pick.reload} />
           {!drawn.view && !drawn.error && <Notice kind="warn">It is not here now: it was removed, or your key may not read it.</Notice>}
           {drawn.view && <About of={drawn.view} startsOf={startsOf} />}
           {(drawn.runs || drawn.run) && api && (
@@ -249,10 +249,13 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
       {adding && api && (
         <NewAutomationDialog
           api={api}
+          titleOf={titleOfName}
           onAdded={(a) => {
             setAdding(false);
-            setHash(`#${a.package.package}`);
             void reload();
+            // The one open already is read again: it was not here before.
+            if (nameAt === a.package.package) void pick.reload();
+            setHash(`#${a.package.package}`);
           }}
           onClose={() => setAdding(false)}
         />
@@ -411,15 +414,10 @@ const Folded: React.FC<{ title: string; text: string }> = ({ title, text }) => (
 const Contents: React.FC<Sessions & { of: AutomationView; titleOfName: (name: string) => string }> = ({ of: v, titleOfName, ...sessions }) => {
   const given = givenInputs(v);
   const inputs = Object.keys(v.package.inputs?.properties ?? {});
-  const steps = v.package.steps ?? [];
   return (
     <>
       <InfoPart title="Steps">
-        <Rows label="Steps" className="auto-steps">
-          {steps.map((s, i) => (
-            <Row key={s.id} data-step={s.id} name={s.id} line={stepWords(s, given, titleOfName)} data={[waitWords(steps, i) + (s.keep_session ? '. Every run goes on in one session' : '')]} />
-          ))}
-        </Rows>
+        <AutomationSteps of={v.package} given={given} titleOf={titleOfName} />
       </InfoPart>
       {inputs.length > 0 && (
         <InfoPart title="Inputs">

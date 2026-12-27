@@ -70,7 +70,6 @@ export interface AutomationStep {
   with?: Record<string, unknown>;
   // Absent: the step written before it. []: none.
   needs?: string[];
-  keep_session?: boolean;
 }
 
 export interface AutomationFile {
@@ -153,7 +152,8 @@ export interface AutomationPlan {
   valid: boolean;
   field?: string;
   error?: string;
-  steps?: string[];
+  // The file, as the service reads it, valid or not. Absent when it is no file.
+  package?: AutomationFile;
   agents?: PlanNeed[];
   integrations?: PlanNeed[];
   key?: string;
@@ -395,8 +395,17 @@ export function stepWords(s: AutomationStep, given: Record<string, unknown>, tit
   const w = s.with ?? {};
   const service = /^([a-z]+)\/(.+)$/.exec(s.uses);
   if (service) return `Uses ${service[2]} of ${service[1]}`;
-  if (s.uses === 'ask_agent' && w.agent) return clip(`Asks ${plain(w.agent, given)}: ${plain(w.prompt ?? '', given)}`, 400);
-  if (s.uses === 'run_automation' && w.name) return `Runs ${titleOf(plain(w.name, given))}`;
+  if (s.uses === 'ask_agent' && w.agent) {
+    // A session it is given is one it goes on in, in every run.
+    const on = plain(w.session ?? '', given);
+    const where = on && ` in ${on.startsWith('[') ? on : `session ${on}`}`;
+    return clip(`Asks ${plain(w.agent, given)}${where}: ${plain(w.prompt ?? '', given)}`, 400);
+  }
+  if (s.uses === 'run_automation' && w.name) {
+    const name = plain(w.name, given);
+    // One not known yet is no name to put in words.
+    return `Runs ${name.startsWith('[') ? name : titleOf(name)}`;
+  }
   if (s.uses === 'call_api') return `Calls ${plain(w.method ?? '', given)} ${plain(w.path ?? '', given)}`;
   return `Uses ${s.uses}`;
 }
