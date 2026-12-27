@@ -367,11 +367,12 @@ describe('the lines, by themselves', () => {
   });
 
   it('a typed text is the whole of the lines, and nothing is merged into it', () => {
-    const set = { text: '{"forbid": [{"action": "send"}]}', over: {} };
+    const at = { box: '', mode: 'direct' } as const;
+    const typed = { text: '{"forbid": [{"action": "send"}]}', over: {}, at };
     const copy = { forbid: [...COPY_LINES] };
-    expect(linesNow(set, {}, { none: false })).toMatchObject({ policy: { forbid: [{ action: 'send' }] }, moved: false });
-    expect(linesNow(set, copy, { none: true, set: true })).toMatchObject({ policy: { forbid: [{ action: 'send' }] }, moved: true });
-    expect(linesNow({ ...set, text: '{"forbid": [' }, copy, { none: false })).toMatchObject({ why: 'This is not JSON yet.', moved: true });
+    expect(linesNow({ typed, may: {} }, { policy: {}, at }, at)).toMatchObject({ policy: { forbid: [{ action: 'send' }] }, moved: false });
+    expect(linesNow({ typed, may: {} }, { policy: copy, at }, { box: 'none', mode: 'direct' })).toMatchObject({ policy: { forbid: [{ action: 'send' }] }, moved: true });
+    expect(linesNow({ typed: { ...typed, text: '{"forbid": [' }, may: {} }, { policy: copy, at }, at)).toMatchObject({ why: 'This is not JSON yet.', moved: true });
   });
 });
 

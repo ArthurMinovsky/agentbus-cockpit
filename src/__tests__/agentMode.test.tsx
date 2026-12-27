@@ -101,13 +101,15 @@ describe('the mode is saved', () => {
     r.unmount();
   });
 
-  it('an edit sends the saved mode on PUT', async () => {
-
+  it('an edit sends the mode on PUT only when it was changed', async () => {
     const updateAgent = vi.fn(async (_id: string, f: AgentFields) => ({ ...f, id: 'ag_b' }) as SavedAgent);
     const e = await dialog({ edit: AGENT, updateAgent });
     await flush();
     await submit();
-    expect(updateAgent).toHaveBeenCalledWith('ag_b', expect.objectContaining({ mode: 'copy' }));
+    expect(updateAgent.mock.calls[0][1]).not.toHaveProperty('mode');
+    await click(document.querySelector('.agent-form [data-mode="direct"]'));
+    await submit();
+    expect(updateAgent).toHaveBeenLastCalledWith('ag_b', expect.objectContaining({ mode: 'direct' }));
     e.unmount();
   });
 
