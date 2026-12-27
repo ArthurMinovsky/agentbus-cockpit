@@ -30,7 +30,7 @@ import { Button, NewButton } from './Controls';
 import { ConfirmDialog } from './Dialog';
 import { AutomationIcon, CopyButton, Status } from './Icons';
 import { Facts, InfoPanel, InfoPart, LongText } from './InfoPanel';
-import { Loading, Notice, OpenKey } from './Notice';
+import { KeyLinks, Loading, Notice, OpenKey } from './Notice';
 import { PageFrame } from './PageFrame';
 import { Row, RowAction, Rows } from './Row';
 import { RunLink } from './RunLink';
@@ -100,12 +100,14 @@ async function readList(api: AutomationsApi): Promise<Listed> {
   return { automations, ons, last };
 }
 
-// What the right pane shows, read whole before it is drawn.
+// What the right pane shows, read whole before it is drawn, and by itself: what
+// the list could not read is no reason to show less here.
 interface Picked {
   at: string;
   name?: string;
   // null: it was removed, or the key may not read it.
   view: AutomationView | null;
+  start?: Start;
   runs: RunPage | null;
   // The run the address names.
   run?: RunView;
@@ -113,19 +115,41 @@ interface Picked {
   error?: string;
 }
 
+// What starts one by itself, now. Its ons, or why there are none to show: its key
+// ended and they with it, this key may not read them, or they could not be read.
+type Start = { ons: AutomationOn[] } | { none: 'ended' | 'hidden' } | { error: string };
+
+async function readStart(api: AutomationsApi, v: AutomationView): Promise<Start> {
+  const on = v.package.on;
+  if (!on?.schedule && !on?.event) return { ons: [] };
+  try {
+    const ons = (await api.ons()).filter((o) => o.automation === v.package.package);
+    if (ons.length) return { ons };
+    // An on that is not in the answer has ended, or this key may not read it.
+    // Whether the automation's own key ended tells the two apart.
+    const ended = !!v.key && (await api.keyEnded(v.key).catch(() => false));
+    return { none: ended ? 'ended' : 'hidden' };
+  } catch (e) {
+    return statusOf(e) === 403 ? { none: 'hidden' } : { error: (e as Error).message };
+  }
+}
+
 async function readPicked(api: AutomationsApi, at: string, runs: number): Promise<Picked> {
   let name: string | undefined;
   try {
     const run = RUN_ID.test(at) ? await api.run(at) : undefined;
     const of = (name = run ? run.automation : decodeURIComponent(at));
-    const [view, page] = await Promise.all([
-      api.one(of).catch((e) => {
-        if (statusOf(e) === 404 || (run && statusOf(e) === 403)) return null;
-        throw e;
-      }),
+    const [[view, start], page] = await Promise.all([
+      api.one(of).then(
+        async (v) => [v, await readStart(api, v)] as const,
+        (e) => {
+          if (statusOf(e) === 404 || (run && statusOf(e) === 403)) return [null, undefined] as const;
+          throw e;
+        },
+      ),
       api.runs(runs, of).catch((e: Error) => e),
     ]);
-    return { at, name, view, run, ...(page instanceof Error ? { runs: null, error: page.message } : { runs: page }) };
+    return { at, name, view, start, run, ...(page instanceof Error ? { runs: null, error: page.message } : { runs: page }) };
   } catch (e) {
     return { at, name, view: null, runs: null, error: (e as Error).message };
   }
@@ -163,6 +187,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
   const runs = shownRuns.at === at ? shownRuns.n : RUNS;
   const readPick = useCallback(async () => {
     const a = at ? await source.automations?.() : null;
+    if (a) setApi(a);
     return a ? readPicked(a, at, runs) : null;
   }, [source, at, runs]);
   const pick = useFollowedRead(feed, 'automations', readPick);
@@ -187,8 +212,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
   const nameAt = drawn?.at === at ? drawn.name : at;
   const titleOfName = (name: string) => list.find((a) => a.name === name)?.title || nameWords(name);
   const onsOf = (name: string) => value?.ons?.filter((o) => o.automation === name) ?? [];
-  const startsOf = (name: string, on: AutomationFacts['on']) =>
-    startsWords(on, onsOf(name).find((o) => o.filter)?.filter, titleOfName, (id) => titleOf?.(id));
+  const startsOf = (on: AutomationFacts['on'], ons: AutomationOn[]) => startsWords(on, ons.find((o) => o.filter)?.filter, titleOfName, (id) => titleOf?.(id));
 
   const main = (
     <>
@@ -211,7 +235,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
                 on={!!at && nameAt === a.name}
                 onSelect={() => setHash(nameAt === a.name ? '' : `#${a.name}`)}
                 status={now && runStatus(now)}
-                line={startsOf(a.name, a.on)}
+                line={startsOf(a.on, onsOf(a.name))}
                 data={[formatWhen(onsOf(a.name).find((o) => o.due)?.due), now && `${stateWordOf(now.state)}, ${formatWhen(now.started)}`]}
                 actions={
                   <>
@@ -237,19 +261,19 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
   const close = () => setHash('');
   const facts = list.find((a) => a.name === (drawn?.name ?? ''));
   let side: React.ReactNode;
-  if (ready && value && at) {
+  if (at && value !== null) {
     if (slow && waits) {
       side = (
         <InfoPanel key="reading" title={RUN_ID.test(at) ? 'Run' : titleOfName(at)} onClose={close}>
-          <Loading />
+          {pick.error ? <ReadError error={pick.error} onAgain={pick.reload} /> : <Loading />}
         </InfoPanel>
       );
     } else if (drawn) {
       side = (
         <InfoPanel key={drawn.at} title={drawn.name ? drawn.view?.package.title || facts?.title || nameWords(drawn.name) : 'Run'} onClose={close}>
           {!drawn.view && !drawn.error && <Notice kind="warn">It is not here now: it was removed, or your key may not read it.</Notice>}
-          {drawn.view && <About of={drawn.view} starts={startsOf(drawn.name!, drawn.view.package.on)} ons={onsOf(drawn.name!)} />}
-          {drawn.name && api && (
+          {drawn.view && <About of={drawn.view} start={drawn.start!} startsOf={startsOf} onAgain={pick.reload} />}
+          {(drawn.runs || drawn.run) && api && (
             <InfoPart title="Runs">
               <Runs
                 of={drawn}
@@ -351,20 +375,33 @@ function useStop(api: AutomationsApi | null, onDone: () => void) {
   return { stopping, refused, stop };
 }
 
+// When it starts next, or why that is not shown. An event has no time, so of one
+// only an end is said.
+function nextStart(start: Start, scheduled: boolean): string | undefined {
+  if ('error' in start) return scheduled ? 'Not known: its schedule could not be read.' : undefined;
+  if ('ons' in start) {
+    const due = start.ons.find((o) => o.due)?.due;
+    return due ? formatWhen(due) : scheduled ? HIDDEN : undefined;
+  }
+  if (start.none === 'ended') return scheduled ? 'Not scheduled any more: its key ended.' : 'Nothing starts it any more: its key ended.';
+  return scheduled ? HIDDEN : undefined;
+}
+const HIDDEN = 'Not known: it is not among the schedules your key may read.';
+
 // What it is, when it starts and with which key.
-const About: React.FC<{ of: AutomationView; starts?: string; ons: AutomationOn[] }> = ({ of: v, starts, ons }) => {
+const About: React.FC<{ of: AutomationView; start: Start; startsOf: (on: AutomationFacts['on'], ons: AutomationOn[]) => string | undefined; onAgain: () => void }> = ({ of: v, start, startsOf, onAgain }) => {
   const on = v.package.on;
-  const due = ons.find((o) => o.due)?.due;
-  const skipped = ons.find((o) => o.skipped)?.skipped;
+  const ons = 'ons' in start ? start.ons : [];
+  const skipped = ons.flatMap((o) => o.skipped ?? []);
   const own = !!(on?.schedule || on?.event);
   return (
     <>
       {v.package.description && <LongText text={v.package.description} />}
       <Facts
         of={[
-          ['Starts', starts],
-          ['Next start', on?.schedule && (formatWhen(due) || 'Not known: your key may not read its schedule.')],
-          ['Last skipped', skipped && [formatWhen(skipped.due), skipWords(skipped)].filter(Boolean).join(': ')],
+          ['Starts', startsOf(on, ons)],
+          ['Next start', own && nextStart(start, !!on?.schedule)],
+          ['Last skipped', skipped.map((s, i) => <div key={i}><KeyLinks text={[formatWhen(s.due), skipWords(s)].filter(Boolean).join(': ')} /></div>)],
           [
             'Acts with',
             <>
@@ -377,6 +414,7 @@ const About: React.FC<{ of: AutomationView; starts?: string; ons: AutomationOn[]
           ['Added', formatWhen(v.added)],
         ]}
       />
+      <ReadError error={'error' in start ? start.error : null} onAgain={onAgain} />
     </>
   );
 };
@@ -554,6 +592,7 @@ const OpenedRun: React.FC<Sessions & { facts: RunFacts; first?: RunView; api: Au
               ['Run', <Id key="id" id={run.id} />],
             ]}
           />
+          {run.error && !run.failed_step && <Notice kind="error">{run.error}</Notice>}
           <Rows label="Steps of the run" className="auto-steps">
             {run.steps.map((s) => (
               <StepRow key={s.id} of={s} ended={!turnAtWork(run.state)} {...sessions} />

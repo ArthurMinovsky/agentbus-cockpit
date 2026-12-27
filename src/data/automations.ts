@@ -144,6 +144,8 @@ export interface AutomationsApi {
   runs: (limit: number, name?: string) => Promise<RunPage>;
   run: (id: string) => Promise<RunView>;
   ons: () => Promise<AutomationOn[]>;
+  // Whether a key has ended. Rejects when this one may not know.
+  keyEnded: (id: string) => Promise<boolean>;
   // key: the same press sent again starts no second run.
   start: (name: string, inputs: Record<string, unknown>, key: string) => Promise<string>;
   stop: (run: string) => Promise<void>;
@@ -176,6 +178,15 @@ export function automationsApi(ask: Ask): AutomationsApi {
     },
     run: async (id) => (await ask('GET', runAt(id))) as RunView,
     ons: async () => ((await ask('GET', '/api/v0/ons')) as { ons?: AutomationOn[] }).ons ?? [],
+    keyEnded: async (id) => {
+      try {
+        await ask('GET', `/api/v0/keys/${encodeURIComponent(id)}`);
+        return false;
+      } catch (e) {
+        if ((e as { status?: number }).status === 404) return true;
+        throw e;
+      }
+    },
     start: async (name, inputs, key) => ((await ask('POST', `${at(name)}/runs`, { inputs, idempotency_key: key })) as { run: string }).run,
     stop: async (run) => void (await ask('POST', `${runAt(run)}/stop`)),
     remove: async (name) => void (await ask('DELETE', at(name))),
@@ -207,12 +218,13 @@ export async function inputsOfFile(text: string): Promise<AutomationInputs | und
 }
 
 // What was typed in the fields of inputs, by name, as the values to send: an
-// empty field is one left out. What is not of its input's type goes as typed,
-// and the service says so.
-export function inputValues(inputs: AutomationInputs | undefined, typed: Record<string, string | boolean>): Record<string, unknown> {
+// empty field is one left out, and takes its value from given or its default. A
+// switch always shows a value, so with neither it is sent as it shows, off. What
+// is not of its input's type goes as typed, and the service says so.
+export function inputValues(inputs: AutomationInputs | undefined, typed: Record<string, string | boolean>, given: Record<string, unknown> = {}): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [name, p] of Object.entries(inputs?.properties ?? {})) {
-    const v = typed[name];
+    const v = typed[name] ?? (p.type === 'boolean' && (given[name] ?? p.default) === undefined ? false : undefined);
     if (v === undefined || (typeof v === 'string' && !v.trim())) continue;
     if (typeof v === 'boolean' || !p.type || p.type === 'string') out[name] = v;
     else {

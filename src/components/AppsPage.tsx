@@ -140,7 +140,7 @@ const NewApp: React.FC<{ add: AppsApi['addApp']; onAdded: (a: AppDef) => void; o
     );
   };
   return (
-    <Dialog title="New program" onClose={onClose} busy={busy} onSubmit={submit} className="agents-dialog agent-form app-new">
+    <Dialog title="New program" onClose={onClose} busy={busy} onSubmit={submit} className="agent-form app-new">
       <textarea className="pg-text apps-text" aria-label="Program definition" placeholder="What it takes and what it runs, as JSON" rows={14} spellCheck={false} disabled={busy} value={text} onChange={(e) => setText(e.target.value)} />
       {error && (
         <Notice kind="error" className="apps-add-err">

@@ -6,7 +6,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit } from '../Cockpit';
-import { cronWords, hasAutomations, inputsOfFile, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
+import { cronWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
 import { SETTLE_MS } from '../data/listEvents';
 import { formatWhen } from '../utils/format';
 import { click, flush, flushTurns, render, unmountAll } from './helpers';
@@ -93,6 +93,7 @@ function service() {
     } as Record<string, { steps: object[]; [k: string]: unknown }>,
     packages: [] as object[],
     plan: null as null | object,
+    keyEnded: false,
     log: [] as { method: string; path: string; body?: Record<string, unknown> }[],
     fail: {} as Record<string, [number, object]>,
     hold: {} as Record<string, Promise<void>>,
@@ -120,6 +121,7 @@ function service() {
     if (path === '/packages') return json(200, { packages: s.packages });
     if (path === '/packages/automation/gap_scan') return json(200, gapScan());
     if (path === '/keys/me') return json(200, { id: KEY, name: 'me', policy: {} });
+    if (path === `/keys/${KEY}`) return s.keyEnded ? json(404, { error: 'no such key' }) : json(200, { id: KEY, name: 'automation gap_scan' });
     if (path === '/keys') return json(200, { keys: [{ id: KEY, name: 'automation gap_scan', policy: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } }] });
     if (path === '/automations' && method === 'GET')
       return json(200, { automations: Object.values(s.files).map((p) => ({ name: p.package, version: p.version, title: p.title, summary: p.description.split('\n')[0], on: p.on, added: '2026-12-25T07:00:00Z' })) });
@@ -261,9 +263,42 @@ describe('what is set up, and when each starts next', () => {
     expect(cells(row(c))[0]).toBe('—');
     expect(row(c, 'after_writer').querySelector('.row-line')).toBeNull();
     await pick(c);
-    expect(fact(pane(c), 'Next start')!.textContent).toBe('Not known: your key may not read its schedule.');
+    expect(fact(pane(c), 'Next start')!.textContent).toBe('Not known: it is not among the schedules your key may read.');
     await pick(c, 'after_writer');
     expect(pane(c)!.getAttribute('aria-label')).toBe('After the Writer');
+  });
+
+  it('keeps apart one not scheduled any more, one this key may not read, and a read that failed', async () => {
+    const next = async (set: (s: ReturnType<typeof service>) => void, name = 'gap_scan') => {
+      const s = service();
+      const c = await open();
+      set(s);
+      await pick(c, name);
+      const p = pane(c)!;
+      const out = [fact(p, 'Next start')?.textContent, p.querySelector('.form-error')?.textContent];
+      expect(p.querySelector('[aria-label="Steps"]')).not.toBeNull();
+      unmountAll();
+      return out;
+    };
+    const ended = (s: ReturnType<typeof service>) => Object.assign(s, { ons: [], keyEnded: true });
+    const HIDDEN = 'Not known: it is not among the schedules your key may read.';
+    expect(await next(ended)).toEqual(['Not scheduled any more: its key ended.', undefined]);
+    expect(await next(ended, 'after_writer')).toEqual(['Nothing starts it any more: its key ended.', undefined]);
+    expect(await next((s) => void (s.ons = []))).toEqual([HIDDEN, undefined]);
+    expect(await next((s) => void Object.assign(s, { ons: [], fail: { [`GET /keys/${KEY}`]: [403, { error: POLICY }] } }))).toEqual([HIDDEN, undefined]);
+    expect(await next((s) => void (s.fail['GET /ons'] = [403, { error: POLICY }]))).toEqual([HIDDEN, undefined]);
+    expect(await next((s) => void (s.fail['GET /ons'] = [500, { error: 'the store failed' }]))).toEqual(['Not known: its schedule could not be read.', 'the store failed Read again']);
+  });
+
+  it('says every skip, with the key one names as a link', async () => {
+    const s = service();
+    s.ons.push({ id: 'on_3', event: 'turn.completed', automation: 'gap_scan', session: '', skipped: { reason: 'refused', error: `${KEY} does not allow it` } });
+    const c = await open();
+    await pick(c);
+    const skips = fact(pane(c), 'Last skipped')!;
+    expect(skips.textContent).toContain('its run before had not ended');
+    expect(skips.textContent).toContain(`${KEY} does not allow it`);
+    expect(skips.querySelector('a.key-link')!.textContent).toBe(KEY);
   });
 
   it('says so when there are none', async () => {
@@ -299,6 +334,18 @@ describe('whether the last run worked', () => {
     ]);
     await press(run(c, R1).querySelector('[data-session-link="s_scan"]'));
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('says in full why a run ended when no step failed', async () => {
+    const s = service();
+    const why = 'its outputs could not be filled in: the step scan has no such field';
+    Object.assign(s.runs[0], { error: why, failed_step: undefined });
+    const c = await open(`/automations#${R2}`);
+    expect([...run(c, R2).querySelectorAll('.form-error')].map((x) => x.textContent)).toContain(why);
+    Object.assign(s.runs[0], { failed_step: 'scan' });
+    unmountAll();
+    const again = await open(`/automations#${R2}`);
+    expect([...run(again, R2).querySelectorAll('.form-error')].map((x) => x.textContent)).not.toContain(why);
   });
 
   it('asks alone for one that is not among the newest runs', async () => {
@@ -429,6 +476,24 @@ describe('Run', () => {
   });
 });
 
+describe('a switch', () => {
+  const inputs = { properties: { deep: { type: 'boolean' }, quiet: { type: 'boolean', default: true }, note: { type: 'string' } }, required: ['deep'] };
+  it('is sent as it shows, untouched too', () => {
+    expect(inputValues(inputs, {})).toEqual({ deep: false });
+    expect(inputValues(inputs, { deep: true, quiet: false })).toEqual({ deep: true, quiet: false });
+    // One given as it was added shows so, and the service fills it in.
+    expect(inputValues(inputs, {}, { deep: true })).toEqual({});
+  });
+  it('runs with it off when it was left off', async () => {
+    const s = service();
+    (s.files.gap_scan as { inputs: object }).inputs = inputs;
+    const c = await open();
+    await press(row(c).querySelector('.act-run'));
+    await submit(c);
+    expect(writes(s)[0].body!.inputs).toEqual({ deep: false });
+  });
+});
+
 describe('Remove', () => {
   it('asks first, says its runs stop, and closes its detail', async () => {
     const s = service();
@@ -530,6 +595,28 @@ describe('Add', () => {
     expect(go(c).textContent).toBe('Check');
   });
 
+  it('shows no field of the source before, and checks nothing, while the new one is read', async () => {
+    const s = service();
+    s.packages = [{ kind: 'automation', package: 'gap_scan', title: 'Daily gap scan', version: 1 }];
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE.replaceAll('session', 'other'));
+    await settle();
+    expect(c.querySelector('[name="input-other"]')).not.toBeNull();
+    let letGo = () => {};
+    s.hold['GET /packages/automation/gap_scan'] = new Promise((r) => (letGo = r));
+    await press(c.querySelector('[name="from"]'));
+    await press(document.querySelector('[data-value="gap_scan"]'));
+    expect(c.querySelector('[name^="input-"]')).toBeNull();
+    expect(c.querySelector('.new-dialog .loading')).not.toBeNull();
+    expect(go(c).disabled).toBe(true);
+    await submit(c);
+    expect(writes(s)).toEqual([]);
+    await act(async () => letGo());
+    await settle();
+    expect(c.querySelector('[name="input-session"]')).not.toBeNull();
+    expect(go(c).disabled).toBe(false);
+  });
+
   it('says why an add, or the check itself, was refused', async () => {
     const s = service();
     const c = await start(s);
@@ -552,6 +639,32 @@ describe('a key that may not read', () => {
     const s = service();
     s.fail['GET /automations'] = [403, { error: POLICY }];
     expect((await open()).querySelector('.pg-main .form-error')!.textContent).toContain(POLICY);
+  });
+
+  it.each([403, 500])('opens the run or the automation its address names when the list answers %i', async (status) => {
+    const s = service();
+    s.fail['GET /automations'] = [status, { error: POLICY }];
+    const c = await open(`/automations#${R2}`);
+    expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
+    expect(fact(pane(c), 'Next start')!.textContent).toBe(formatWhen(DUE));
+    expect(c.querySelector('.pg-main .form-error')!.textContent).toContain(POLICY);
+    unmountAll();
+    expect(pane(await open('/automations#gap_scan'))!.getAttribute('aria-label')).toBe('Daily gap scan');
+  });
+
+  it('opens it while the list is still being read', async () => {
+    const s = service();
+    s.hold['GET /automations'] = new Promise(() => {});
+    const c = await open(`/automations#${R2}`);
+    expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
+  });
+
+  it('has no heading for runs it did not read', async () => {
+    const s = service();
+    s.fail['GET /automations/gap_scan'] = [403, { error: POLICY }];
+    const c = await open('/automations#gap_scan');
+    expect(pane(c)!.querySelector('.form-error')!.textContent).toContain(POLICY);
+    expect(pane(c)!.textContent).not.toContain('Runs');
   });
 
   it('lists them without the ons and the runs it may not read, and says why there are no runs', async () => {
@@ -686,6 +799,15 @@ describe('a session a step opened', () => {
     ]);
     await press(links[0]);
     expect(run(page, R1).querySelector('[data-step="scan"]')).not.toBeNull();
+  });
+
+  it('links to its run beside the path, when it is below another session', async () => {
+    const s = setUp();
+    Object.assign((s.sessions[0] as { origin: object }).origin, { session: 's_caller', turn: 't_0' });
+    const page = await open(`/automations#${R1}`);
+    await press(run(page, R1).querySelector('[data-session-link="s_scan"]'));
+    expect(page.querySelector('#convo .c-crumb')!.textContent).toBe('Planning');
+    expect(page.querySelector('#convo .colhead a.origin-link')?.getAttribute('href')).toBe(`/automations#${R1}`);
   });
 
   it('is on the map, by its step', async () => {

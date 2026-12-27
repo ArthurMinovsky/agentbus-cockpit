@@ -1938,7 +1938,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                 {where.text}
               </span>
             )}
-            {stepTitle(session.origin) && crumbs.length === 0 && <RunLink run={session.origin!.run}>{stepTitle(session.origin)}</RunLink>}
+            {stepTitle(session.origin) && <RunLink run={session.origin!.run}>{stepTitle(session.origin)}</RunLink>}
             {session.origin?.kind === 'asked' && session.origin.session && onOpenSession && crumbs.length === 0 && (
               <OpenSessionLink session={session.origin.session} onOpen={onOpenSession}>
                 Asked by another {SESSION}
