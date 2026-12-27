@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { policyParts } from '../data/apiKeys';
 import { AutomationInputs, AutomationPlan, AutomationsApi, AutomationSource, AutomationView, givenInputs, inputsOfFile, inputValues, valueText } from '../data/automations';
 import { newKey } from '../data/jobs';
+import { AutomationSteps } from './AutomationSteps';
 import { Button, FieldLabel, Select, Switch } from './Controls';
 import { Dialog, DialogActions, DialogBody } from './Dialog';
 import { Facts } from './InfoPanel';
@@ -50,7 +51,10 @@ function placeOf(r: Refused, drawn: Drawn): string {
 // A refusal, scrolled to where it shows.
 const Why: React.FC<{ children: string }> = ({ children }) => {
   const id = useId();
-  useEffect(() => document.getElementById(id)?.scrollIntoView?.({ block: 'nearest' }), [id, children]);
+  useEffect(() => {
+    // Chrome answers a promise, which an effect must not return.
+    void document.getElementById(id)?.scrollIntoView?.({ block: 'nearest' });
+  }, [id, children]);
   return (
     <Notice kind="error" role="alert" id={id}>
       {children}
@@ -179,7 +183,13 @@ export const RunDialog: React.FC<{
 
 const FILE = 'file';
 
-export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: AutomationView) => void; onClose: () => void }> = ({ api, onAdded, onClose }) => {
+export const NewAutomationDialog: React.FC<{
+  api: AutomationsApi;
+  // What an automation is called here, by its name.
+  titleOf: (automation: string) => string;
+  onAdded: (a: AutomationView) => void;
+  onClose: () => void;
+}> = ({ api, titleOf, onAdded, onClose }) => {
   // Without the packages a file can still be pasted.
   const readPackages = useCallback(() => api.packages().catch(() => []), [api]);
   const { value: packages } = useRead(readPackages);
@@ -204,7 +214,9 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
     setPlan(null);
     setRefused(null);
   };
-  // The fields follow what is picked or pasted.
+  // The fields follow what is picked or pasted, before any check: a file whose
+  // inputs were known only from the check would be refused once for each value
+  // nobody had been asked for.
   useEffect(() => {
     let live = true;
     (from === FILE ? inputsOfFile(text) : api.packageInputs(from)).then(
@@ -247,7 +259,7 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
   const needWords = (met: boolean | undefined) => missing.filter((n) => n.met === met).map((n) => `${n.what} ${n.name}`).join(', ');
   // One that can be added always shows, whatever it says. It is scrolled to before
   // the button says Add; one that cannot leaves the screen to its refusal.
-  const shown = plan && (plan.valid || plan.steps?.length || plan.lines);
+  const shown = plan && (plan.valid || plan.package?.steps?.length || plan.lines);
   const planBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!plan?.valid || !planBox.current) return;
@@ -311,21 +323,15 @@ export const NewAutomationDialog: React.FC<{ api: AutomationsApi; onAdded: (a: A
         />
         {shown && (
           <div ref={planBox} className="nd-field auto-plan" role="status">
-            {!!plan.steps?.length && (
+            {!!plan.package?.steps?.length && (
               <>
                 <FieldLabel name="Its steps" />
-                <ol className="apps-steps">
-                  {plan.steps.map((s, i) => (
-                    <li key={i} className="apps-step">
-                      {s}
-                    </li>
-                  ))}
-                </ol>
+                <AutomationSteps of={plan.package} given={givenInputs({ package: plan.package, with: inputValues(inputs, typed) })} titleOf={titleOf} />
               </>
             )}
             {needWords(false) && <Notice kind="warn">{`Not here: ${needWords(false)}. It can be added, and a step that needs one fails.`}</Notice>}
             {needWords(undefined) && <Notice kind="warn">{`Your key may not see whether these are here: ${needWords(undefined)}.`}</Notice>}
-            <FieldLabel name="Its key" />
+            {(plan.key || plan.lines) && <FieldLabel name="Its key" />}
             {plan.key && <span className="nd-note">{plan.key}</span>}
             {plan.lines && (
               <Facts

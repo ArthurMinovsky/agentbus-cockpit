@@ -18,8 +18,8 @@ const FIELDS = [
 ];
 const INPUTS = { properties: { session: { type: 'string' } }, required: ['session'] };
 const FILE = 'package: gap_scan\ninputs: {properties: {session: {type: string}}, required: [session]}\n';
-const STEPS = ['First, scan calls ask_agent.'];
-const PLAN: AutomationPlan = { valid: true, steps: STEPS, key: 'A key of its own.', lines: { allow: [] } };
+const PACKAGE = { package: 'gap_scan', version: 1, inputs: INPUTS, steps: [{ id: 'scan', uses: 'ask_agent', with: { agent: 'Scout', prompt: 'Scan' } }] };
+const PLAN: AutomationPlan = { valid: true, package: PACKAGE, key: 'A key of its own.', lines: { allow: [] } };
 
 const answer = { plan: PLAN, refuse: null as string | null };
 const no = async () => {
@@ -42,6 +42,7 @@ beforeEach(() => {
   scrolledTo = [];
   proto.scrollIntoView = function (this: Element) {
     scrolledTo.push(this.textContent!);
+    return Promise.resolve(); // as Chrome does
   };
 });
 afterEach(() => {
@@ -72,7 +73,7 @@ const where = (words: string) => {
 const go = () => box().querySelector('.auto-new-go')!.textContent;
 
 async function openNew(source: string) {
-  await render(<NewAutomationDialog api={api} onAdded={() => undefined} onClose={() => undefined} />);
+  await render(<NewAutomationDialog api={api} titleOf={(n) => n} onAdded={() => undefined} onClose={() => undefined} />);
   await flush();
   if (source === 'file') await type('file', FILE);
   else {
@@ -97,7 +98,7 @@ describe.each(['file', 'package'])('a new automation from a %s', (source) => {
     };
     for (const field of FIELDS) {
       const words = `${field ? `${field}: ` : ''}it is refused`;
-      for (const plan of [{}, { steps: STEPS }, { lines: PLAN.lines }, PLAN]) {
+      for (const plan of [{}, { package: PACKAGE }, { lines: PLAN.lines }, PLAN]) {
         answer.plan = { ...plan, valid: false, field, error: words };
         await submit();
         expect(where(words), `${field}, with ${Object.keys(plan)}`).toBe(place(field, 'lines' in plan));

@@ -6,8 +6,9 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit } from '../Cockpit';
-import { cronWords, endedWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
-import { SETTLE_MS } from '../data/listEvents';
+import { AutomationsPage } from '../components/AutomationsPage';
+import { type AutomationsApi, cronWords, endedWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
+import { type ListFeed, SETTLE_MS } from '../data/listEvents';
 import { formatWhen } from '../utils/format';
 import { click, flush, flushTurns, render, unmountAll } from './helpers';
 
@@ -546,7 +547,7 @@ describe('Remove', () => {
 });
 
 describe('Add', () => {
-  const PLAN = { valid: true, name: 'gap_scan', steps: ['First, scan calls ask_agent (POST /api/v0/turns). It ends when the turn it starts ends.'], agents: [{ name: 'Scout', met: false }, { name: 'Steward' }], integrations: [{ name: 'github', met: true }], key: 'A run its schedule starts acts with a key of its own.', lines: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } };
+  const PLAN = { valid: true, name: 'gap_scan', package: gapScan(), steps: ['First, scan calls ask_agent (POST /api/v0/turns).'], agents: [{ name: 'Scout', met: false }, { name: 'Steward' }], integrations: [{ name: 'github', met: true }], key: 'A run its schedule starts acts with a key of its own.', lines: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } };
   const start = async (s: ReturnType<typeof service>) => {
     delete s.files.gap_scan;
     const c = await open();
@@ -567,7 +568,13 @@ describe('Add', () => {
     await submit(c);
     expect(writes(s).map((r) => r.body)).toEqual([{ file: FILE, with: { session: 's_caller' }, dry_run: true }]);
     const plan = c.querySelector('.auto-plan')!;
-    expect(plan.textContent).toContain('First, scan calls ask_agent');
+    // The steps in the detail's own words, with the defaults filled in, and none of the service's.
+    expect([...plan.querySelectorAll('[data-step]')].map((x) => [x.querySelector('.row-name')!.textContent, x.querySelector('.row-line')!.textContent, cells(x)[0]])).toEqual([
+      ['scan', 'Asks Scout: Scan the record. Reply in parts.', 'At once. Every run goes on in one session'],
+      ['open', 'Uses list_pull_requests of github', 'At once'],
+      ['file', 'Asks Steward: Drafts for StaysUp/agentbus: [result of scan]', 'After scan and open'],
+    ]);
+    expect(plan.textContent).not.toContain('POST');
     expect(plan.textContent).toContain('Not here: agent Scout.');
     expect(plan.textContent).toContain('Your key may not see whether these are here: agent Steward.');
     expect(fact(plan, 'It may')!.textContent).toBe('start turn on agent Scout');
@@ -582,6 +589,39 @@ describe('Add', () => {
     expect(c.querySelector('.new-dialog')).toBeNull();
     expect(row(c)).not.toBeNull();
     expect(pane(c)!.getAttribute('aria-label')).toBe('Daily gap scan');
+  });
+
+  it('has what was typed and the titles of others in the steps, refused or not, and no steps of what is no file', async () => {
+    const s = service();
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE);
+    await settle();
+    await type(c.querySelector('[name="input-session"]'), 's_typed');
+    const steps = [{ id: 'more', uses: 'run_automation', with: { name: 'after_writer' } }, { id: 'tell', uses: 'ask_agent', with: { agent: 'Steward', prompt: 'Tell {inputs.session}' } }];
+    s.plan = { valid: false, field: 'on', error: 'on: names nothing', package: { ...gapScan(), steps } };
+    await submit(c);
+    expect([...c.querySelectorAll('.auto-plan [data-step] .row-line')].map((x) => x.textContent)).toEqual(['Runs After the Writer', 'Asks Steward: Tell s_typed']);
+    // It names no key, so there is no heading for one.
+    expect(c.querySelector('.auto-plan')!.textContent).not.toContain('Its key');
+    s.plan = { valid: false, field: 'file', error: 'file: is not YAML' };
+    await submit(c);
+    expect(c.querySelector('.auto-plan')).toBeNull();
+  });
+
+  it('opens the one added where its pane said it is not here, with no event to say so', async () => {
+    const s = service();
+    s.plan = PLAN;
+    delete s.files.gap_scan;
+    const c = await open('/automations#gap_scan');
+    expect(pane(c)!.textContent).toContain('It is not here now');
+    await press(c.querySelector('.new-automation'));
+    await type(c.querySelector('[name="file"]'), FILE);
+    await settle();
+    await submit(c);
+    await submit(c);
+    expect(c.querySelector('.new-dialog')).toBeNull();
+    expect(pane(c)!.textContent).not.toContain('It is not here now');
+    expect(pane(c)!.querySelector('[data-step="scan"]')).not.toBeNull();
   });
 
   it('adds from a package, with a field for each of its inputs', async () => {
@@ -727,6 +767,57 @@ describe('a key that may not read', () => {
     const c = await open('/automations#gap_scan');
     expect(pane(c)!.querySelector('.form-error')).not.toBeNull();
     expect(pane(c)!.querySelector('.loading')).toBeNull();
+  });
+
+  // The page over a service that fails the asks named, in order: the list asks first,
+  // then the pane.
+  const over = async (fails: number[]) => {
+    const list = [{ name: 'gap_scan', version: 1, title: 'Daily gap scan', summary: '', on: { call: {} }, added: DUE }];
+    const api = { list: async () => list, one: async () => ({ id: 'am_1', added: DUE, package: gapScan() }), runs: async () => ({ runs: [], more: false, hidden: false }) } as unknown as AutomationsApi;
+    let asked = 0;
+    const heard = new Set<() => void>();
+    const feed = { follow: (_l: string, read: () => void) => (heard.add(read), () => void heard.delete(read)) } as unknown as ListFeed;
+    const source = {
+      automations: async () => {
+        if (fails.includes(asked++)) throw new Error('the store failed');
+        return api;
+      },
+    };
+    window.history.replaceState(null, '', '/automations#gap_scan');
+    const { container } = await render(<AutomationsPage source={source} feed={feed} nav={{} as never} />);
+    await settle();
+    const tell = async () => {
+      await act(async () => heard.forEach((read) => read()));
+      await settle();
+    };
+    return { c: container, tell };
+  };
+  it('does not hold the list for a pane that failed', async () => {
+    const { c } = await over([1]);
+    expect(row(c)).not.toBeNull();
+    expect(c.querySelector('.pg-main .loading')).toBeNull();
+    expect(pane(c)!.querySelector('.form-error')!.textContent).toContain('the store failed');
+  });
+  it('says over what is drawn that it could not be read again', async () => {
+    const { c, tell } = await over([3]);
+    expect(pane(c)!.querySelector('.form-error')).toBeNull();
+    await tell();
+    expect(pane(c)!.querySelector('.form-error')!.textContent).toBe('the store failed Read again');
+    expect(pane(c)!.querySelector('[data-step="scan"]')).not.toBeNull();
+    await tell();
+    expect(pane(c)!.querySelector('.form-error')).toBeNull();
+  });
+  it('hears of an ended start by its key, when it may not read the ons', async () => {
+    const s = service();
+    const c = await open();
+    // The read that follows the stream's start is over.
+    await heard();
+    s.says.gap_scan = { ended_starts: [{ start: 'schedule', reason: 'key_ended' }] };
+    await heard();
+    expect(mark(row(c))!.getAttribute('data-state')).toBe('failed');
+    await s.send('key.revoked', { key: { id: KEY } });
+    await heard();
+    expect(mark(row(c))!.getAttribute('data-state')).toBe('needs');
   });
 
   it('opens a run whose automation is not there any more', async () => {

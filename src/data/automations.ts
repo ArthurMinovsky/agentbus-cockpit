@@ -153,7 +153,8 @@ export interface AutomationPlan {
   valid: boolean;
   field?: string;
   error?: string;
-  steps?: string[];
+  // The file, as the service reads it, valid or not. Absent when it is no file.
+  package?: AutomationFile;
   agents?: PlanNeed[];
   integrations?: PlanNeed[];
   key?: string;
