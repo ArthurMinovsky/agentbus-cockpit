@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FolderInfo, folderName, foldersToOffer, lastMachine, RECENT_KEEP } from '../data/folders';
+import { machineName } from '../data/machines';
 import { agentMode } from '../data/agentMode';
 import { Harness, RunnerInfo, SavedAgent, SessionSetup } from '../types';
 import { agentLine, agentTip } from './AgentsDialog';
@@ -16,6 +17,11 @@ interface NewSessionDialogProps {
   loadAgents: () => Promise<SavedAgent[]>;
   // The harnesses, to say which agents cannot start here. Optional.
   loadHarnesses?: () => Promise<Harness[]>;
+  // Both as they were last read: the dialog opens with them, whole, and reads
+  // them again behind it. Absent: not read yet, so it says Loading… first. Null:
+  // the harnesses could not be read.
+  savedAgents?: SavedAgent[];
+  harnessList?: Harness[] | null;
   // Sets the session up (agent, folder, name) and opens its empty
   // conversation, where the first message is sent like every other. Rejects
   // with the API's message when the folder or agent is refused.
@@ -49,6 +55,12 @@ interface NewSessionDialogProps {
   // resolves to the new folder's path. Absent: no New folder.
   makeFolder?: (machine: string | undefined, path: string, name: string) => Promise<string>;
 }
+
+// The agent a new session starts on: the one asked for, else the first that can
+// start here. With no harness list, every agent can.
+const canRun = (a: SavedAgent, hs?: Harness[] | null) => !hs || hs.some((h) => h.name === a.harness && h.found);
+const usualAgent = (list: SavedAgent[], hs: Harness[] | null | undefined, asked: string) =>
+  list.some((a) => a.id === asked && canRun(a, hs)) ? asked : (list.find((a) => canRun(a, hs))?.id ?? '');
 
 // A path as the service takes one; any other text is a name.
 const isPath = (text: string) => /^\s*(\/|~\s*$|~\/)/.test(text);
@@ -94,6 +106,8 @@ const MAX_FOLDERS = 8;
 export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   loadAgents,
   loadHarnesses,
+  savedAgents,
+  harnessList,
   onStart,
   onClose,
   initialAgent,
@@ -110,10 +124,14 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   const noMachines = !machineList && !!machinesError;
   const allFolders = (!noMachines && folderList) || [];
   const machines = machineList ?? [];
-  const [agents, setAgents] = useState<SavedAgent[] | null>(null);
-  const [harnesses, setHarnesses] = useState<Harness[] | undefined>(undefined);
+  // What is known as it opens: the agents, with the harnesses where they are read.
+  const [known] = useState(() => (savedAgents && (harnessList !== undefined || !loadHarnesses) ? savedAgents : null));
+  const [agents, setAgents] = useState<SavedAgent[] | null>(known);
+  const [harnesses, setHarnesses] = useState<Harness[] | undefined>((known && harnessList) || undefined);
+  // The list it opened with stands when reading it again fails.
+  const [knownHarnesses] = useState(harnesses);
   const [agentsError, setAgentsError] = useState<string | null>(null);
-  const [agent, setAgent] = useState(initialAgent ?? '');
+  const [agent, setAgent] = useState(() => (known ? usualAgent(known, harnessList, initialAgent ?? '') : (initialAgent ?? '')));
   // The machines a session can start on: each runner that reports its
   // machine. A connector from before 0.5 takes no work.
   const usable = machines.filter((m) => m.role !== 'connector' && !!m.machine);
@@ -195,7 +213,6 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   // Every folder to pick, found by its name and, where known, its path. Each
   // names its machine only when there is more than one.
   const holders = byMachine ? usable.length : new Set(folders.map((f) => f.machine)).size;
-  const machineName = (id?: string) => usable.find((m) => m.machine === id)?.name ?? id;
   const choices: ComboChoice[] = reading
     ? []
     : folders.map((f) => {
@@ -204,7 +221,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
           value: f.ref,
           label: labelOf(f),
           search: path ? `${f.name}\n${path}` : f.name,
-          hint: holders > 1 ? machineName(f.machine) : undefined,
+          hint: holders > 1 ? f.machine && machineName(f.machine, usable) : undefined,
           title: path ?? f.ref,
         };
       });
@@ -219,24 +236,36 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
 
   // An agent whose harness the service does not find cannot start here. With
   // no harness list, every agent can be picked; the service says why not.
-  const found = (a: SavedAgent) => !harnesses || harnesses.some((h) => h.name === a.harness && h.found);
+  const found = (a: SavedAgent) => canRun(a, harnesses);
 
   useEffect(() => {
     let active = true;
     Promise.all([loadAgents(), loadHarnesses ? loadHarnesses().catch(() => undefined) : Promise.resolve(undefined)]).then(
-      ([list, hs]) => {
+      ([list, read]) => {
         if (!active) return;
+        const hs = read ?? knownHarnesses;
         setAgents(list);
         setHarnesses(hs);
-        const ok = (a: SavedAgent) => !hs || hs.some((h) => h.name === a.harness && h.found);
-        setAgent((cur) => (list.some((a) => a.id === cur && ok(a)) ? cur : (list.find(ok)?.id ?? '')));
+        setAgent((cur) => usualAgent(list, hs, cur));
       },
-      (err: Error) => active && setAgentsError(err.message)
+      // The agents it opened with still stand.
+      (err: Error) => active && !known && setAgentsError(err.message || 'The agents could not be read.')
     );
     return () => {
       active = false;
     };
-  }, [loadAgents, loadHarnesses]);
+  }, [loadAgents, loadHarnesses, known, knownHarnesses]);
+
+  // The form is drawn whole, once its agents are known: the agent's line and what
+  // its mode offers are in it. It does not wait for the machines or the folders,
+  // as a path can be typed meanwhile: their fields have their place from the start.
+  const whole = !!agents || !!agentsError;
+  // Drawn after Loading…, its first field takes the focus the dialog held.
+  const [atOnce] = useState(whole);
+  const agentField = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (whole && !atOnce) agentField.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus();
+  }, [whole, atOnce]);
 
   const chosen = agents?.find((a) => a.id === agent);
   // Where the session runs is the agent's mode, set in the agent's dialog
@@ -260,7 +289,9 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   // until all but one are removed.
   const oneOnly = several && mode === 'direct';
   const rowsOk = !twice && !mixed && !oneOnly && !wheres.some(isNowhere);
-  const machineOk = !byMachine || (!!picked && picked.online);
+  // Not before the machines are read: a typed path is one on the machine picked.
+  const machinesReading = !machineList && !noMachines;
+  const machineOk = !machinesReading && (!byMachine || (!!picked && picked.online));
   const ready = agent !== '' && hasWhere && rowsOk && machineOk && !starting;
 
   const submit = async (e: React.FormEvent) => {
@@ -298,8 +329,11 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   return (
     <>
     <Dialog title={`New ${SESSION}`} onClose={onClose} busy={starting} onSubmit={submit} className="session-dialog">
+      {!whole && <Loading />}
+      {whole && (
+      <>
       <DialogBody>
-        <div className="nd-field">
+        <div className="nd-field" ref={agentField}>
           <FieldLabel name="Agent" />
           <Select
             name="agent"
@@ -307,7 +341,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
             title="Who does the work in this session."
             value={agent}
             disabled={!agents}
-            placeholder={agents ? 'No agents' : agentsError ? '' : LOADING}
+            placeholder={agents ? 'No agents' : ''}
             options={(agents ?? []).map((a) => ({
               value: a.id,
               label: a.name,
@@ -329,7 +363,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
           )}
           {agentsError && <Notice kind="error">{agentsError}</Notice>}
         </div>
-        {byMachine && (
+        {(byMachine || machinesReading) && (
           <div className="nd-field">
             <FieldLabel name="Machine" />
             <Select
@@ -337,7 +371,8 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
               label="Machine"
               title="Where its turns run."
               value={picked ? machine : ''}
-              placeholder="Pick a machine"
+              placeholder={byMachine ? 'Pick a machine' : LOADING}
+              disabled={!byMachine}
               options={usable.map((m) => ({
                 value: m.machine!,
                 label: m.name,
@@ -346,7 +381,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
               }))}
               onChange={pickMachine}
             />
-            {!usable.some((m) => m.online) && (
+            {byMachine && !usable.some((m) => m.online) && (
               <span className="nd-note">
                 No machine is online. Run <code>agentbus runner</code> on one.
               </span>
@@ -385,7 +420,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
                     // A path stands for itself; a name is only a way to find a folder.
                     firstMatch={!isPath(rowText(w))}
                     empty={reading ? <Loading /> : undefined}
-                    placeholder={folders.length > 0 ? 'Type a name or a path' : 'Path to a folder'}
+                    placeholder={folders.length > 0 || !folderList ? 'Type a name or a path' : 'Path to a folder'}
                   />
                   {browseFolder && (
                     <Button
@@ -484,6 +519,8 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
           </Button>
         </DialogActions>
       </div>
+      </>
+      )}
     </Dialog>
     {browseFolder && browsing !== null && (
       <FolderBrowser

@@ -28,6 +28,10 @@ export interface ApiTurn {
   idempotency_key?: string;
   folder: string;
   folder_ref?: string;
+  // The machine it ran or runs on (con_), as id in GET /api/v0/runners. For a
+  // queued turn: the one that will run it, once that is decided. Absent: not
+  // known, or a service before 0.7.6.
+  machine?: string;
   origin?: ApiOrigin;
   // The id of the turn's message (0.6.14): an answer delivered to the asker
   // names it in origin.reply_to.

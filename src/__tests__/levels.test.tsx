@@ -342,14 +342,14 @@ describe('the turn panel', () => {
 
   it('the strip ends with the folder, the full path in its tooltip', async () => {
     const a = await app();
-    const names = a.qa('#d-head .strip > div > span').map((x) => x.textContent);
+    const names = a.qa('#d-head .strip div > span').map((x) => x.textContent);
     expect(names).toEqual(['Cost', 'Tokens', 'Time', 'Turn', 'Folder']);
     const fold = a.q('#d-head .strip .fold b') as HTMLElement;
     expect(fold.textContent).toBe('/work/levels');
     expect(fold.title).toBe('/work/levels');
     // Turn 2 names no folder; the session's is not offered for it.
     await click(a.turnBlock(2));
-    expect(a.qa('#d-head .strip > div > span').map((x) => x.textContent)).toEqual(['Cost', 'Tokens', 'Time', 'Turn']);
+    expect(a.qa('#d-head .strip div > span').map((x) => x.textContent)).toEqual(['Cost', 'Tokens', 'Time', 'Turn']);
     a.r.unmount();
   });
 

@@ -128,6 +128,8 @@ export interface Turn {
   // The reference of the person's folder (turn.started folder_ref): GET
   // /api/v0/folders gives its name. Absent in older records.
   folderRef?: string;
+  // The machine it ran or runs on (con_). Absent when not known, and in a file.
+  machine?: string;
   // From the turn's turn.started: who started it when the person did not.
   // kind result: AgentBus delivered the result of work this session asked
   // for, and the prompt is that result. kind asked: another session's turn
@@ -1065,6 +1067,8 @@ export interface DataSource {
   // GET /api/v0/openapi.json: whether the service steers a message to a
   // running turn (data/steer.ts). Read once, beside the version.
   steers?(): Promise<boolean>;
+  // Whether a turn names its machine, from the same description.
+  saysMachine?(): Promise<boolean>;
   // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
   // from the same OpenAPI description. App reads it once, beside steers.
   takesSessionAgent?(): Promise<boolean>;

@@ -316,7 +316,7 @@ describe('the picked machine', () => {
     expect(r.container.textContent).not.toContain('MUST NOT RENDER');
     r.unmount();
     const none = await render(<MachinesView runners={runners} error={null} />);
-    expect(none.container.querySelector('.rn-queue-all')!.textContent).toContain('This service keeps no queue.');
+    expect(none.container.querySelector('.rn-queue-all')!.textContent).toContain('This service keeps no turns.');
     none.unmount();
     const empty = await render(<MachinesView runners={runners} error={null} queue={{ turns: [], error: null }} />);
     expect(empty.container.querySelector('.rn-queue-all')!.textContent).toContain('No turns waiting.');
@@ -417,7 +417,7 @@ describe('the Machines page in the app', () => {
     expect(r.container.querySelectorAll('#page .rn-machines [data-runner]')).toHaveLength(3);
   };
 
-  it('shows Turns at once on each machine row, and the queue at /machines#queue', async () => {
+  it('shows Turns at once on each machine row, and the turns at /machines#turns', async () => {
     window.history.replaceState(null, '', '/machines');
     const r = await render(<App dataSource={source()} />);
     await flush();
@@ -431,9 +431,9 @@ describe('the Machines page in the app', () => {
     expect(r.container.querySelector('.pg-side')).toBeNull();
     await click(r.container.querySelector('[data-runner="run_a"]'));
     expect(r.container.querySelector('.pg-side .rn-detail')).not.toBeNull();
-    // Queue is the other view, at its own address.
-    await click(r.container.querySelector('.pg-list [data-part="queue"]'));
-    expect(window.location.pathname + window.location.hash).toBe('/machines#queue');
+    // Turns is the other view, at its own address.
+    await click(r.container.querySelector('.pg-list [data-part="turns"]'));
+    expect(window.location.pathname + window.location.hash).toBe('/machines#turns');
     expect(r.container.querySelector('.pg-main .rn-queue-all')).not.toBeNull();
     expect(r.container.querySelector('.pg-side')).toBeNull();
   });
