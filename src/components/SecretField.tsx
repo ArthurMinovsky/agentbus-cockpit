@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ListFeed, ListName } from '../data/listEvents';
 import { SecretSetter, SecretStatus } from '../types';
 import { PRODUCT } from '../words';
 import { Button, SaveReset } from './Controls';
@@ -67,6 +68,40 @@ export function useRead<T>(read: () => Promise<T>): { value: T | undefined; erro
     };
   }, [reload]);
   return { value, error, reload };
+}
+
+// useFollowedRead is useRead kept current by the stream: read again each time
+// the feed says the list changed, and by no timer. One such read runs at a time;
+// a change that comes meanwhile is followed by one more, so the last state wins.
+export function useFollowedRead<T>(feed: ListFeed | undefined, list: ListName, read: () => Promise<T>): ReturnType<typeof useRead<T>> {
+  const it = useRead(read);
+  const reload = useRef(it.reload);
+  reload.current = it.reload;
+  const follow = feed?.follow;
+  useEffect(() => {
+    if (!follow) return;
+    let on = true;
+    let reading = false;
+    let again = false;
+    const heard = async () => {
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      do {
+        again = false;
+        await reload.current();
+      } while (on && again);
+      reading = false;
+    };
+    const stop = follow(list, () => void heard());
+    return () => {
+      on = false;
+      stop();
+    };
+  }, [follow, list]);
+  return it;
 }
 
 // ReadError is a list that could not be read, in the API's words.

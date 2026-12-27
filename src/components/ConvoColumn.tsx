@@ -29,6 +29,8 @@ import { ArchivedNote } from './ArchivedNote';
 import { agentTip } from './AgentsDialog';
 import { ConfirmDialog } from './Dialog';
 import { KeyLinks, Notice } from './Notice';
+import { nameWords } from '../data/automations';
+import { RunLink } from './RunLink';
 import { NO_FOLDER, PRODUCT, SESSION, SESSIONS, STATE } from '../words';
 import { formatDuration, formatWhen } from '../utils/format';
 import { commandsAfter } from '../data/shell';
@@ -325,7 +327,8 @@ const OpenSessionLink: React.FC<{ session: string; onOpen: (id: string) => void;
 // The line above a turn's message when the person did not type it: a
 // delivered result names the agent that did the work, and is a link to the
 // session it ran in, which is off the sessions list; a retry says it is one;
-// an asked turn says so, and is a link back to the session that asked.
+// an asked turn says so, and is a link back to the session that asked. A turn a
+// step of an automation started, and the result of a run, link to that run.
 const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: AgentBusNotice | null; agents?: SavedAgent[]; onOpenSession?: (id: string) => void }> = ({
   turn,
   notice,
@@ -337,6 +340,10 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
   const label =
     o?.kind === 'asked' ? (
       'Asked by another agent'
+    ) : o?.automation ? (
+      <RunLink run={o.run}>
+        {o.kind === 'automation' ? `Step ${o.step} of ${nameWords(o.automation)}` : `Result of ${nameWords(o.automation)}, sent by ${PRODUCT}`}
+      </RunLink>
     ) : !o ? (
       sentWords(notice, 'Retry')
     ) : (
@@ -347,7 +354,7 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
     );
   return (
     <div className="m-origin">
-      {o?.session && onOpenSession ? (
+      {o?.session && !o.automation && onOpenSession ? (
         <OpenSessionLink session={o.session} onOpen={onOpenSession}>
           {label}
         </OpenSessionLink>

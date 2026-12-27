@@ -1,0 +1,708 @@
+// @vitest-environment jsdom
+// The Automations page in the whole cockpit, over a stand-in service that
+// answers in the real one's shape and words (0.7.6): what is set up and when it
+// starts next, how the last run went, what runs now and how it is stopped, and
+// what it may do. Then each action, each refusal, and a key that may not.
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Cockpit } from '../Cockpit';
+import { cronWords, hasAutomations, inputsOfFile, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
+import { SETTLE_MS } from '../data/listEvents';
+import { formatWhen } from '../utils/format';
+import { click, flush, flushTurns, render, unmountAll } from './helpers';
+
+const KINDS = ['turn.asked', 'on.registered', 'on.removed', 'runner.enrolled', 'runner.gone', 'runner.reported', 'runner.removed'];
+const OPENAPI = {
+  paths: {
+    '/api/v0/automations': { get: {}, post: {} },
+    '/api/v0/automations/{id}': { get: {}, delete: {} },
+    '/api/v0/automations/runs/{id}': { get: {} },
+    '/api/v0/keys/{id}': { patch: {} },
+    '/api/v0/keys/{id}/made': { get: {} },
+    '/api/v0/keys/me': { get: {} },
+  },
+  components: { schemas: { EventFields: { properties: { kind: { anyOf: [{ enum: KINDS }] } } } } },
+};
+const KEY = 'key_00000000000000aa';
+const R1 = 'ar_0000000000000001';
+const R2 = 'ar_0000000000000002';
+const R3 = 'ar_0000000000000003';
+const DUE = '2026-12-28T06:00:00Z';
+const FILE = `package: gap_scan
+kind: automation
+version: 1
+title: Daily gap scan
+inputs:
+  type: object
+  properties:
+    session: {type: string, description: "The session the list goes to."}
+    repo: {type: string, default: "StaysUp/agentbus"}
+    days: {type: integer}
+  required: [session]
+on:
+  schedule: {cron: "0 7 * * *", timezone: Europe/Belgrade}
+  call: {}
+steps:
+  - {id: scan, uses: ask_agent, with: {agent: Scout, prompt: Scan}}
+`;
+const POLICY = 'your key does not allow this';
+
+const gapScan = () => ({
+  package: 'gap_scan',
+  kind: 'automation',
+  version: 1,
+  title: 'Daily gap scan',
+  description: "The Scout reads the day's record.\n\nThe Steward files issues.",
+  inputs: { type: 'object', properties: { session: { type: 'string', description: 'The session the list goes to.' }, repo: { type: 'string', default: 'StaysUp/agentbus' }, days: { type: 'integer' } }, required: ['session'] },
+  on: { schedule: { cron: '0 7 * * *', timezone: 'Europe/Belgrade' }, call: {} } as object | null,
+  steps: [
+    { id: 'scan', uses: 'ask_agent', with: { agent: 'Scout', prompt: 'Scan the record.\nReply in parts.' }, keep_session: true },
+    { id: 'open', uses: 'github/list_pull_requests', with: {}, needs: [] },
+    { id: 'file', uses: 'ask_agent', with: { agent: 'Steward', prompt: 'Drafts for {inputs.repo}: {steps.scan.result}' }, needs: ['scan', 'open'] },
+  ],
+});
+const watch = () => ({ ...gapScan(), package: 'after_writer', title: 'After the Writer', description: 'Checks each reply.', inputs: undefined, on: { event: { event: 'turn.completed', filter: { agent: 'Writer' } } }, steps: [{ id: 'check', uses: 'ask_agent', with: { agent: 'Reviewer', prompt: 'Check it.' } }] });
+
+interface Run {
+  id: string;
+  automation: string;
+  state: string;
+  started: string;
+  [k: string]: unknown;
+}
+
+function service() {
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+  let seq = 10;
+  const step = (id: string, state: string, more: object = {}) => ({ id, uses: 'ask_agent', state, ...more });
+  const s = {
+    openapi: OPENAPI as unknown,
+    files: { after_writer: watch(), gap_scan: gapScan() } as Record<string, ReturnType<typeof gapScan> | ReturnType<typeof watch>>,
+    ons: [
+      { id: 'on_1', event: 'timer', automation: 'gap_scan', session: '', cron: '0 7 * * *', due: DUE, key: KEY, skipped: { due: '2026-12-26T06:00:00Z', reason: 'overlap', times: 2 } },
+      { id: 'on_2', event: 'turn.completed', automation: 'after_writer', session: '', filter: { agent: 'Writer' } },
+    ] as object[],
+    runs: [
+      { id: R2, automation: 'gap_scan', version: 1, state: 'failed', error: 'step scan failed: the agent Scout was removed', failed_step: 'scan', started: '2026-12-27T06:00:00Z', ended: '2026-12-27T06:00:12Z' },
+      { id: R1, automation: 'gap_scan', version: 1, state: 'completed', started: '2026-12-26T06:00:00Z', ended: '2026-12-26T06:01:00Z' },
+    ] as Run[],
+    more: false,
+    views: {
+      [R2]: { trigger: 'schedule', due: '2026-12-27T06:00:00Z', key: KEY, steps: [step('scan', 'failed', { error: 'the agent Scout was removed' }), step('open', 'completed', { result: '[]' }), step('file', 'waiting')] },
+      [R1]: { trigger: 'call', session: 's_caller', key: KEY, steps: [step('scan', 'completed', { session: 's_scan', turn: 't_1', result: 'Two gaps.' })], outputs: { result: 'Two issues filed.' } },
+    } as Record<string, { steps: object[]; [k: string]: unknown }>,
+    packages: [] as object[],
+    plan: null as null | object,
+    log: [] as { method: string; path: string; body?: Record<string, unknown> }[],
+    fail: {} as Record<string, [number, object]>,
+    hold: {} as Record<string, Promise<void>>,
+    sessions: [] as object[],
+    turns: [] as object[],
+    send: (kind: string, more: object = {}) => act(async () => streams.forEach((c) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id: `e${++seq}`, seq, kind, time: '2026-12-27T09:00:00Z', session: '', ...more })}\n\n`)))),
+  };
+  const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status });
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const { pathname, searchParams } = new URL(url);
+    const path = pathname.replace('/api/v0', '');
+    const method = init.method ?? 'GET';
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    s.log.push({ method, path: path + (searchParams.size && path.startsWith('/automations') ? `?${searchParams}` : ''), body });
+    await s.hold[`${method} ${path}`];
+    const f = s.fail[`${method} ${path}`];
+    if (f) return json(...f);
+    if (path === '/openapi.json') return json(200, s.openapi);
+    if (path === '/version') return json(200, { version: 'dev' });
+    if (path === '/sessions') return json(200, { store: 'st', seq: 1, sessions: s.sessions });
+    if (path === '/turns') return json(200, { store: 'st', seq: 1, turns: s.turns, next_before: null });
+    if (path === '/events') return new Response(new ReadableStream({ start: (c) => void streams.push(c) }), { status: 200 });
+    if (path === '/agents') return json(200, { agents: [] });
+    if (path === '/ons') return json(200, { ons: s.ons });
+    if (path === '/packages') return json(200, { packages: s.packages });
+    if (path === '/packages/automation/gap_scan') return json(200, gapScan());
+    if (path === '/keys/me') return json(200, { id: KEY, name: 'me', policy: {} });
+    if (path === '/keys') return json(200, { keys: [{ id: KEY, name: 'automation gap_scan', policy: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } }] });
+    if (path === '/automations' && method === 'GET')
+      return json(200, { automations: Object.values(s.files).map((p) => ({ name: p.package, version: p.version, title: p.title, summary: p.description.split('\n')[0], on: p.on, added: '2026-12-25T07:00:00Z' })) });
+    if (path === '/automations' && body?.dry_run) return json(200, s.plan ?? { valid: true });
+    if (path === '/automations') {
+      s.files.gap_scan = gapScan();
+      return json(201, { id: 'am_1', added: '2026-12-27T09:00:00Z', package: s.files.gap_scan });
+    }
+    if (path === '/automations/runs') {
+      const name = searchParams.get('automation');
+      const all = s.runs.filter((r) => !name || r.automation === name);
+      const page = all.slice(0, Number(searchParams.get('limit')));
+      return json(200, { runs: page, next_before: page.length < all.length || (s.more && !name) ? 5 : null });
+    }
+    const run = /^\/automations\/runs\/([^/]+)(\/stop)?$/.exec(path);
+    if (run) {
+      const r = s.runs.find((x) => x.id === run[1]);
+      if (!r) return json(404, { error: 'no such run; GET /api/v0/automations/runs lists them' });
+      if (!run[2]) return json(200, { ...r, ...s.views[r.id] });
+      Object.assign(r, { state: 'canceled', error: 'the run was stopped', ended: '2026-12-27T09:00:05Z' });
+      return json(200, { run: r.id, state: 'canceled' });
+    }
+    const one = /^\/automations\/([^/]+)(\/runs)?$/.exec(path);
+    if (one) {
+      const p = s.files[one[1]];
+      if (!p) return json(404, { error: 'no such automation; GET /api/v0/automations lists them' });
+      if (method === 'DELETE') {
+        delete s.files[one[1]];
+        return json(204);
+      }
+      if (one[2]) {
+        s.runs.unshift({ id: R3, automation: one[1], state: 'working', started: '2026-12-27T09:00:00Z' });
+        s.views[R3] = { trigger: 'call', steps: [step('scan', 'working', { session: 's_scan' }), step('file', 'waiting')] };
+        return json(202, { run: R3 });
+      }
+      return json(200, { id: `am_${one[1]}`, digest: 'd', added: '2026-12-25T07:00:00Z', package: p, ...(one[1] === 'gap_scan' ? { with: { session: 's_caller' } } : {}), key: KEY });
+    }
+    return json(404, { error: `no such API path: ${path}` });
+  });
+  return s;
+}
+
+const settle = async () => {
+  for (let i = 0; i < 3; i++) await flushTurns();
+};
+async function open(at = '/automations') {
+  sessionStorage.setItem('agentbus.mode', 'live');
+  sessionStorage.setItem('agentbus.address', 'http://stand-in');
+  sessionStorage.setItem('agentbus.token', 'key');
+  window.history.replaceState(null, '', at);
+  const { container } = await render(<Cockpit />);
+  await settle();
+  return container;
+}
+const press = async (el: Element | null | undefined) => {
+  await click(el);
+  await settle();
+};
+const pass = async (ms: number) => {
+  await act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  await settle();
+};
+const heard = () => pass(SETTLE_MS);
+const row = (c: HTMLElement, name = 'gap_scan') => c.querySelector(`[data-automation="${name}"]`)!;
+const pick = (c: HTMLElement, name = 'gap_scan') => press(row(c, name).querySelector('.row-name'));
+const pane = (c: HTMLElement) => c.querySelector('.info-panel');
+const run = (c: HTMLElement, id: string) => c.querySelector(`[data-run="${id}"]`)!;
+const openRun = (c: HTMLElement, id: string) => press(run(c, id).querySelector('.row-name'));
+const cells = (el: Element) => [...el.querySelectorAll(':scope > .row-d')].map((x) => x.textContent);
+const mark = (el: Element) => el.querySelector('.s-icons [data-state]');
+const fact = (el: Element | null, name: string) => [...(el?.querySelectorAll('.kvs > span') ?? [])].find((x) => x.textContent === name)?.nextElementSibling;
+const alertIn = (el: Element | null | undefined) => el?.querySelector('[role="alert"], .confirm-refused')?.textContent;
+const writes = (s: ReturnType<typeof service>) => s.log.filter((r) => r.method !== 'GET');
+const type = (el: Element | null, value: string) =>
+  act(async () => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+    el!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+const submit = async (c: HTMLElement) => {
+  await act(async () => void c.querySelector('form.new-dialog')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await settle();
+};
+const atWork = (s: ReturnType<typeof service>) => {
+  s.runs.unshift({ id: R3, automation: 'gap_scan', state: 'working', started: '2026-12-27T08:59:00Z' });
+  s.views[R3] = { trigger: 'schedule', steps: [{ id: 'scan', uses: 'ask_agent', state: 'working' }, { id: 'file', uses: 'ask_agent', state: 'waiting' }] };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-27T09:00:00Z') });
+  sessionStorage.clear();
+  localStorage.clear();
+});
+afterEach(() => {
+  unmountAll();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+
+describe('what is set up, and when each starts next', () => {
+  it('lists each with what starts it in words and its next start, between Agents and Programs in the menu', async () => {
+    service();
+    const c = await open();
+    expect([...c.querySelectorAll('.pg-list .colbody a')].map((a) => a.textContent).slice(0, 3)).toEqual(['Agents', 'Automations', 'Programs']);
+    expect(row(c).querySelector('.row-name')!.textContent).toBe('Daily gap scan');
+    expect(row(c).querySelector('.row-line')!.textContent).toBe('Every day at 07:00, Belgrade, or when called');
+    expect(cells(row(c))[0]).toBe(formatWhen(DUE));
+    expect(row(c, 'after_writer').querySelector('.row-line')!.textContent).toBe('When Writer finishes');
+    expect(cells(row(c, 'after_writer'))[0]).toBe('—');
+  });
+
+  it('one says its description, next start, last skip with why, its steps, inputs and file', async () => {
+    service();
+    const c = await open();
+    await pick(c);
+    const p = pane(c)!;
+    expect(p.querySelector('.info-text')!.textContent).toContain('The Steward files issues.');
+    expect(fact(p, 'Next start')!.textContent).toBe(formatWhen(DUE));
+    expect(fact(p, 'Last skipped')!.textContent).toBe(`${formatWhen('2026-12-26T06:00:00Z')}: its run before had not ended (2 times in a row)`);
+    expect([...p.querySelectorAll('[aria-label="Steps"] [data-step]')].map((x) => [x.querySelector('.row-name')!.textContent, x.querySelector('.row-line')!.textContent, cells(x)[0]])).toEqual([
+      ['scan', 'Asks Scout: Scan the record. Reply in parts.', 'At once. Every run goes on in one session'],
+      ['open', 'Uses list_pull_requests of github', 'At once'],
+      ['file', 'Asks Steward: Drafts for StaysUp/agentbus: [result of scan]', 'After scan and open'],
+    ]);
+    expect(fact(p, 'repo')!.textContent).toBe('StaysUp/agentbus');
+    expect(fact(p, 'days')!.textContent).toBe('not given');
+    const file = [...p.querySelectorAll('details')].find((d) => d.querySelector('summary')!.textContent === 'File')!;
+    expect(file.open).toBe(false);
+    expect(file.querySelector('pre')!.textContent).toContain('package: gap_scan');
+  });
+
+  it('stands an on, a name and what starts it left out of the answers', async () => {
+    const s = service();
+    s.ons = [];
+    s.files.after_writer.on = null;
+    const c = await open();
+    expect(cells(row(c))[0]).toBe('—');
+    expect(row(c, 'after_writer').querySelector('.row-line')).toBeNull();
+    await pick(c);
+    expect(fact(pane(c), 'Next start')!.textContent).toBe('Not known: your key may not read its schedule.');
+    await pick(c, 'after_writer');
+    expect(pane(c)!.getAttribute('aria-label')).toBe('After the Writer');
+  });
+
+  it('says so when there are none', async () => {
+    const s = service();
+    s.files = {};
+    expect((await open()).querySelector('.empty')!.textContent).toBe('No automations.');
+  });
+});
+
+describe('whether the last run worked', () => {
+  it('marks the row, with the step that failed and why, and opens the run in place', async () => {
+    const s = service();
+    s.sessions = [{ id: 's_caller', title: 'Planning', started: '2026-12-26T06:00:00Z', last: '2026-12-26T06:00:00Z', turns: 1 }];
+    const c = await open();
+    expect(mark(row(c))!.getAttribute('data-state')).toBe('failed');
+    expect(mark(row(c))!.getAttribute('aria-label')).toBe('step scan failed: the agent Scout was removed');
+    expect(cells(row(c))[1]).toBe(`failed, ${formatWhen('2026-12-27T06:00:00Z')}`);
+    await pick(c);
+    expect([...pane(c)!.querySelectorAll('[data-run]')].map((r) => r.getAttribute('data-run'))).toEqual([R2, R1]);
+    expect(cells(run(c, R2))).toEqual(['failed · 12s']);
+    await openRun(c, R2);
+    expect(fact(run(c, R2), 'Started by')!.textContent).toContain('Its schedule, due');
+    const scan = run(c, R2).querySelector('[data-step="scan"]')!;
+    expect(scan.querySelector('.form-error')!.textContent).toBe('the agent Scout was removed');
+    expect(run(c, R2).querySelector('[data-step="file"]')!.textContent).toContain('not started');
+    // Another opens in its place: its result is folded, its step links to its session.
+    await openRun(c, R1);
+    expect(run(c, R2).querySelector('[data-step]')).toBeNull();
+    expect(fact(run(c, R1), 'Started by')!.textContent).toBe('A call in Planning');
+    expect([...run(c, R1).querySelectorAll('details')].map((d) => [d.open, d.querySelector('summary')!.textContent, d.querySelector('pre')!.textContent])).toEqual([
+      [false, 'Result', 'Two gaps.'],
+      [false, 'Result of the run', 'Two issues filed.'],
+    ]);
+    await press(run(c, R1).querySelector('[data-session-link="s_scan"]'));
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('asks alone for one that is not among the newest runs', async () => {
+    const s = service();
+    s.more = true;
+    s.runs = s.runs.filter((r) => r.automation === 'gap_scan');
+    await open();
+    expect(s.log.map((r) => r.path)).toContain('/automations/runs?limit=1&automation=after_writer');
+    expect(s.log.map((r) => r.path)).not.toContain('/automations/runs?limit=1&automation=gap_scan');
+  });
+
+  it('shows older runs when asked', async () => {
+    const s = service();
+    s.runs = Array.from({ length: 25 }, (_, i) => ({ id: `ar_${String(i).padStart(16, '0')}`, automation: 'gap_scan', state: 'completed', started: '2026-12-26T06:00:00Z' }));
+    const c = await open();
+    await pick(c);
+    expect(pane(c)!.querySelectorAll('[data-run]').length).toBe(20);
+    await press(pane(c)!.querySelector('.auto-older'));
+    expect(pane(c)!.querySelectorAll('[data-run]').length).toBe(25);
+    expect(pane(c)!.querySelector('.auto-older')).toBeNull();
+  });
+});
+
+describe('what runs now, and how it stops', () => {
+  it('moves on screen as the events come, and no timer reads', async () => {
+    const s = service();
+    atWork(s);
+    const c = await open();
+    await pick(c);
+    await openRun(c, R3);
+    await heard();
+    expect(mark(row(c))!.getAttribute('data-state')).toBe('working');
+    expect(run(c, R3).querySelector('[data-step="file"]')!.textContent).toContain('waiting');
+    s.log.length = 0;
+    // Less than the silence after which the stream is taken as dropped.
+    await pass(40_000);
+    expect(s.log.filter((r) => /^\/(automations|ons)/.test(r.path))).toEqual([]);
+    s.views[R3].steps = [{ id: 'scan', uses: 'ask_agent', state: 'completed', result: 'Done.' }, { id: 'file', uses: 'ask_agent', state: 'working' }];
+    await s.send('automation.step.ended', { automation: { name: 'gap_scan', run: R3, step: 'scan' }, state: 'completed' });
+    await heard();
+    expect(run(c, R3).querySelector('[data-step="file"] [data-state]')!.getAttribute('data-state')).toBe('working');
+    // Only the run open is read for a step.
+    expect(s.log.map((r) => r.path)).toEqual([`/automations/runs/${R3}`]);
+    Object.assign(s.runs[0], { state: 'completed', ended: '2026-12-27T09:01:00Z' });
+    await s.send('automation.run.ended', { automation: { name: 'gap_scan', run: R3 }, state: 'completed' });
+    await heard();
+    expect(mark(row(c))!.getAttribute('data-state')).toBe('completed');
+    expect(run(c, R3).querySelector('.act-stop')).toBeNull();
+  });
+
+  it('stops from its row and from the run, and then says it was stopped', async () => {
+    const s = service();
+    atWork(s);
+    const c = await open();
+    expect(row(c, 'after_writer').querySelector('.act-stop')).toBeNull();
+    await pick(c);
+    expect(run(c, R2).querySelector('.act-stop')).toBeNull();
+    expect(row(c).querySelector('.act-stop')).not.toBeNull();
+    await press(run(c, R3).querySelector('.act-stop'));
+    expect(writes(s).map((r) => r.path)).toEqual([`/automations/runs/${R3}/stop`]);
+    expect(mark(run(c, R3))!.getAttribute('data-state')).toBe('canceled');
+    expect(row(c).querySelector('.act-stop')).toBeNull();
+  });
+
+  it('says why a stop was refused, and takes one that had ended as ended', async () => {
+    const s = service();
+    atWork(s);
+    s.fail[`POST /automations/runs/${R3}/stop`] = [403, { error: POLICY }];
+    const c = await open();
+    await press(row(c).querySelector('.act-stop'));
+    expect(alertIn(row(c))).toBe(POLICY);
+    s.fail[`POST /automations/runs/${R3}/stop`] = [409, { error: 'this run has ended' }];
+    s.runs[0].state = 'completed';
+    await press(row(c).querySelector('.act-stop'));
+    expect(alertIn(row(c))).toBeUndefined();
+    expect(mark(row(c))!.getAttribute('data-state')).toBe('completed');
+  });
+});
+
+describe('what it may do', () => {
+  it('links to its own key, where its lines are, and shows no key id', async () => {
+    service();
+    const c = await open();
+    await pick(c);
+    const with_ = fact(pane(c), 'Acts with')!;
+    expect(with_.textContent).toBe('Its own key. When called: the key of who calls it');
+    expect(pane(c)!.textContent).not.toContain(KEY);
+    await press(with_.querySelector('a'));
+    expect(window.location.pathname + window.location.hash).toBe(`/keys#${KEY}`);
+    expect(c.querySelector('.info-panel')!.textContent).toContain('Scout');
+  });
+});
+
+describe('Run', () => {
+  it('has a field for each input, only where a call may start it, and opens the run', async () => {
+    const s = service();
+    const c = await open();
+    expect(row(c, 'after_writer').querySelector('.act-run')).toBeNull();
+    await press(row(c).querySelector('.act-run'));
+    const input = (n: string) => c.querySelector<HTMLInputElement>(`[name="input-${n}"]`)!;
+    expect(input('session').placeholder).toBe('s_caller');
+    expect(input('repo').placeholder).toBe('StaysUp/agentbus');
+    await type(input('days'), '3');
+    await submit(c);
+    expect(writes(s)[0]).toMatchObject({ path: '/automations/gap_scan/runs', body: { inputs: { days: 3 } } });
+    expect(c.querySelector('.new-dialog')).toBeNull();
+    expect(window.location.hash).toBe(`#${R3}`);
+    expect(run(c, R3).querySelector('[data-step="scan"]')!.textContent).toContain('working');
+  });
+
+  it('shows a refusal by its input, any other below, and sends the same press with the same key', async () => {
+    const s = service();
+    const c = await open();
+    await press(row(c).querySelector('.act-run'));
+    s.fail['POST /automations/gap_scan/runs'] = [400, { error: 'inputs: days must be a integer' }];
+    await type(c.querySelector('[name="input-days"]'), 'three');
+    await submit(c);
+    expect(writes(s)[0].body!.inputs).toEqual({ days: 'three' });
+    expect(alertIn(c.querySelector('[name="input-days"]')!.closest('.nd-field'))).toBe('inputs: days must be a integer');
+    s.fail['POST /automations/gap_scan/runs'] = [403, { error: POLICY }];
+    await submit(c);
+    expect(alertIn(c.querySelector('.auto-run'))).toBe(POLICY);
+    const keys = writes(s).map((r) => r.body!.idempotency_key);
+    expect(keys[0]).toBe(keys[1]);
+    await type(c.querySelector('[name="input-days"]'), '4');
+    await submit(c);
+    expect(writes(s)[2].body!.idempotency_key).not.toBe(keys[0]);
+  });
+});
+
+describe('Remove', () => {
+  it('asks first, says its runs stop, and closes its detail', async () => {
+    const s = service();
+    const c = await open();
+    await pick(c);
+    await press(row(c).querySelector('.act-remove'));
+    expect(writes(s)).toEqual([]);
+    expect(c.querySelector('.auto-remove-ask')!.textContent).toContain('Its runs at work stop');
+    await press(c.querySelector('.confirm-go'));
+    expect(writes(s).map((r) => [r.method, r.path])).toEqual([['DELETE', '/automations/gap_scan']]);
+    expect(row(c)).toBeNull();
+    expect(pane(c)).toBeNull();
+  });
+
+  it('says why it was refused, and keeps it', async () => {
+    const s = service();
+    s.fail['DELETE /automations/gap_scan'] = [403, { error: POLICY }];
+    const c = await open();
+    await press(row(c).querySelector('.act-remove'));
+    await press(c.querySelector('.confirm-go'));
+    expect(alertIn(c.querySelector('.auto-remove-ask'))).toBe(POLICY);
+    expect(row(c)).not.toBeNull();
+  });
+});
+
+describe('Add', () => {
+  const PLAN = { valid: true, name: 'gap_scan', steps: ['First, scan calls ask_agent (POST /api/v0/turns). It ends when the turn it starts ends.'], agents: [{ name: 'Scout', met: false }, { name: 'Steward' }], integrations: [{ name: 'github', met: true }], key: 'A run its schedule starts acts with a key of its own.', lines: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } };
+  const start = async (s: ReturnType<typeof service>) => {
+    delete s.files.gap_scan;
+    const c = await open();
+    await press(c.querySelector('.new-automation'));
+    return c;
+  };
+  const go = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('.auto-new-go')!;
+
+  it('shows the dry run of a pasted file first, and adds on a second press', async () => {
+    const s = service();
+    s.plan = PLAN;
+    const c = await start(s);
+    expect(go(c).disabled).toBe(true);
+    await type(c.querySelector('[name="file"]'), FILE);
+    await settle();
+    await type(c.querySelector('[name="input-session"]'), 's_caller');
+    expect(go(c).textContent).toBe('Check');
+    await submit(c);
+    expect(writes(s).map((r) => r.body)).toEqual([{ file: FILE, with: { session: 's_caller' }, dry_run: true }]);
+    const plan = c.querySelector('.auto-plan')!;
+    expect(plan.textContent).toContain('First, scan calls ask_agent');
+    expect(plan.textContent).toContain('Not here: agent Scout.');
+    expect(plan.textContent).toContain('Your key may not see whether these are here: agent Steward.');
+    expect(fact(plan, 'It may')!.textContent).toBe('start turn on agent Scout');
+    expect(go(c).textContent).toBe('Add');
+    // What changes after the check is checked again.
+    await type(c.querySelector('[name="input-session"]'), 's_other');
+    expect(c.querySelector('.auto-plan')).toBeNull();
+    expect(go(c).textContent).toBe('Check');
+    await submit(c);
+    await submit(c);
+    expect(writes(s).at(-1)!.body).toEqual({ file: FILE, with: { session: 's_other' } });
+    expect(c.querySelector('.new-dialog')).toBeNull();
+    expect(row(c)).not.toBeNull();
+    expect(pane(c)!.getAttribute('aria-label')).toBe('Daily gap scan');
+  });
+
+  it('adds from a package, with a field for each of its inputs', async () => {
+    const s = service();
+    s.plan = PLAN;
+    s.packages = [{ kind: 'automation', package: 'gap_scan', title: 'Daily gap scan', version: 1 }];
+    const c = await start(s);
+    await press(c.querySelector('[name="from"]'));
+    await press(document.querySelector('[data-value="gap_scan"]'));
+    expect(c.querySelector('[name="file"]')).toBeNull();
+    await type(c.querySelector('[name="input-session"]'), 's_caller');
+    await submit(c);
+    await submit(c);
+    expect(writes(s).map((r) => r.body)).toEqual([
+      { from: { package: 'gap_scan' }, with: { session: 's_caller' }, dry_run: true },
+      { from: { package: 'gap_scan' }, with: { session: 's_caller' } },
+    ]);
+  });
+
+  it('shows each refusal by its field, and offers no Add', async () => {
+    const s = service();
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE);
+    await settle();
+    const field = (n: string) => c.querySelector(`[name="${n}"]`)!.closest('.nd-field');
+    s.plan = { valid: false, field: 'steps[0].uses', error: 'steps[0].uses: names no tool here' };
+    await submit(c);
+    expect(alertIn(field('file'))).toBe('steps[0].uses: names no tool here');
+    expect(go(c).textContent).toBe('Check');
+    s.plan = { valid: false, field: 'with', error: 'with: session is required' };
+    await submit(c);
+    expect(alertIn(field('input-session'))).toBe('with: session is required');
+    expect(alertIn(field('file'))).toBeUndefined();
+    s.plan = { ...PLAN, valid: false, field: 'lines.allow[0]', error: 'your key does not hold a line its own key needs' };
+    await submit(c);
+    expect(alertIn(c.querySelector('.auto-plan'))).toBe('your key does not hold a line its own key needs');
+    expect(go(c).textContent).toBe('Check');
+  });
+
+  it('says why an add, or the check itself, was refused', async () => {
+    const s = service();
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE);
+    s.plan = PLAN;
+    await submit(c);
+    s.plan = null;
+    s.fail['POST /automations'] = [409, { error: 'an automation of that name is there already; remove it first' }];
+    await submit(c);
+    expect(alertIn(c.querySelector('.auto-new'))).toContain('there already');
+    s.fail['POST /automations'] = [403, { error: POLICY }];
+    await type(c.querySelector('[name="file"]'), `${FILE}\n`);
+    await submit(c);
+    expect(alertIn(c.querySelector('.auto-new'))).toBe(POLICY);
+  });
+});
+
+describe('a key that may not read', () => {
+  it('says so in the words of the service when it may not list', async () => {
+    const s = service();
+    s.fail['GET /automations'] = [403, { error: POLICY }];
+    expect((await open()).querySelector('.pg-main .form-error')!.textContent).toContain(POLICY);
+  });
+
+  it('lists them without the ons and the runs it may not read, and says why there are no runs', async () => {
+    const s = service();
+    s.fail['GET /ons'] = [403, { error: POLICY }];
+    s.fail['GET /automations/runs'] = [403, { error: POLICY }];
+    const c = await open();
+    expect(cells(row(c))).toEqual(['—', '—']);
+    expect(mark(row(c))).toBeNull();
+    await pick(c);
+    expect(pane(c)!.querySelector('.form-error')!.textContent).toContain(POLICY);
+    expect(pane(c)!.querySelector('[aria-label="Steps"]')).not.toBeNull();
+  });
+
+  it('opens a run whose automation is not there any more', async () => {
+    const s = service();
+    delete s.files.gap_scan;
+    const c = await open(`/automations#${R2}`);
+    expect(pane(c)!.textContent).toContain('It is not here now');
+    expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
+  });
+
+  it('says a run that does not exist does not', async () => {
+    service();
+    const c = await open('/automations#ar_00000000000000ff');
+    expect(pane(c)!.textContent).toContain('no such run');
+  });
+});
+
+describe('a service without the routes', () => {
+  it('leaves the page out of the menu, and says so at its address', async () => {
+    const s = service();
+    s.openapi = { ...OPENAPI, paths: {} };
+    const c = await open();
+    expect(c.querySelector('.pg-main .empty')!.textContent).toBe('This service has no automations.');
+    expect(c.querySelector('.new-automation')).toBeNull();
+    unmountAll();
+    const other = await open('/agents');
+    expect(other.querySelector('.pg-list a[href="/automations"]')).toBeNull();
+    expect(s.log.some((r) => r.path.startsWith('/automations'))).toBe(false);
+  });
+  it('is known by its description', () => {
+    expect(hasAutomations(OPENAPI)).toBe(true);
+    expect(hasAutomations({ paths: {} })).toBe(false);
+    expect(hasAutomations(null)).toBe(false);
+  });
+});
+
+describe('it opens whole, once', () => {
+  // Each state of the page that differs, a turn of the loop at a time.
+  const states = async (c: HTMLElement, go: () => Promise<unknown>) => {
+    const says = () => `${c.querySelector('.pg-main .loading') ? 'loading' : `${c.querySelectorAll('[data-automation]').length} rows`} | ${pane(c)?.getAttribute('aria-label') ?? 'no pane'}${pane(c)?.querySelector('.loading') ? ' loading' : ''}`;
+    const html = () => c.querySelector('#page')?.outerHTML;
+    const out: string[] = [];
+    let last = html();
+    await go();
+    for (let i = 0; i < 40; i++) {
+      if (html() !== last) out.push(says());
+      last = html();
+      await flush();
+    }
+    return out;
+  };
+  const gate = (s: ReturnType<typeof service>, path: string) => {
+    let letGo = () => {};
+    s.hold[path] = new Promise((r) => (letGo = r));
+    return () => act(async () => letGo());
+  };
+
+  it('draws the list once every part of it is read, with the run its address names', async () => {
+    const s = service();
+    const ons = gate(s, 'GET /ons');
+    const one = gate(s, `GET /automations/runs/${R2}`);
+    const c = await open(`/automations#${R2}`);
+    expect(c.querySelectorAll('[data-automation]').length).toBe(0);
+    expect(await states(c, ons)).toEqual([]);
+    expect(await states(c, one)).toEqual(['2 rows | Daily gap scan']);
+    expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
+  });
+
+  it('keeps the detail before until the one picked is whole, then a loading line when that is slow', async () => {
+    const s = service();
+    const c = await open();
+    await pick(c);
+    const letGo = gate(s, 'GET /automations/after_writer');
+    await pick(c, 'after_writer');
+    expect(pane(c)!.getAttribute('aria-label')).toBe('Daily gap scan');
+    expect(row(c, 'after_writer').classList.contains('on')).toBe(true);
+    await pass(400);
+    expect(pane(c)!.querySelector('.loading')).not.toBeNull();
+    expect(await states(c, letGo)).toEqual(['2 rows | After the Writer']);
+  });
+
+  it('closes on a second click, and with Esc', async () => {
+    service();
+    const c = await open();
+    await pick(c);
+    await pick(c);
+    expect(pane(c)).toBeNull();
+    await pick(c);
+    await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(pane(c)).toBeNull();
+  });
+});
+
+describe('in a session', () => {
+  it('a turn a step started says so, as a link to the run', async () => {
+    const s = service();
+    const at = '2026-12-27T06:00:00Z';
+    const t = { id: 't_1', session: 's_scan', number: 1, started_seq: 1, started: at, ended: at, asked: at, state: 'completed', agent: 'claude', folder: '', origin: { kind: 'automation', automation: 'gap_scan', run: R2, step: 'scan' } };
+    s.sessions = [{ id: 's_scan', title: 'Scan', started: at, last: at, turns: 1, state: 'completed', agent: 'claude', client: '', origin: t.origin }];
+    s.turns = [t];
+    const c = await open('/');
+    await settle();
+    const link = c.querySelector('.m-origin a')!;
+    expect(link.textContent).toBe('Step scan of Gap scan');
+    expect(link.getAttribute('href')).toBe(`/automations#${R2}`);
+    await press(link);
+    expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
+  });
+});
+
+describe('the words', () => {
+  it('a cron it can say is said, and any other shown as written', () => {
+    expect(
+      ['0 7 * * *', '30 8,18 * * *', '0 9 * * 1-5', '0 9 * * 1,3', '0 9 * * 7', '5 * * * *', '*/15 * * * *', '0 6 1 * *', '* * * * *'].map(cronWords),
+    ).toEqual(['Every day at 07:00', 'Every day at 08:30 and 18:30', 'Every weekday at 09:00', 'Every Monday and Wednesday at 09:00', 'Every Sunday at 09:00', 'Every hour at 05 past', 'Every 15 minutes', 'On day 1 of every month at 06:00', 'Every minute']);
+    for (const odd of ['*/7 * * * *', '0 9 1 * 1', '0 9 * 6 *', '0 8-18/2 * * *', '0,30 9 * * *']) expect(cronWords(odd)).toBe(`At cron ${odd}`);
+  });
+  it('what starts one', () => {
+    const say = (on: Parameters<typeof startsWords>[0], of?: Parameters<typeof startsWords>[1]) => startsWords(on, of, (n) => n.toUpperCase(), (id) => (id === 's1' ? 'Planning' : undefined));
+    expect(say({ call: {} })).toBe('When called');
+    expect(say({ schedule: { every: '30m' } })).toBe('Every 30 minutes');
+    expect(say({ event: { event: 'turn.completed', filter: { agent: '{inputs.who}' } } })).toBe('When a turn finishes');
+    expect(say({ event: { event: 'turn.completed', filter: { agent: '{inputs.who}' } } }, { agent: 'Writer' })).toBe('When Writer finishes');
+    expect(say({ event: { event: 'turn.completed', filter: { session: 's1' } } })).toBe('When a turn finishes in “Planning”');
+    expect(say({ event: { event: 'turn.completed', filter: { session: 's2' } } })).toBe('When a turn finishes in one session');
+    expect(say({ event: { event: 'turn.completed', filter: { origin: { automation: 'scan' } } } })).toBe('When an agent finishes a step of SCAN');
+    expect(say(null)).toBeUndefined();
+  });
+  it('why a start was skipped, and what a step does and waits for', () => {
+    expect(skipWords({ reason: 'missed', times: 1 })).toBe('AgentBus was away when it was due');
+    expect(skipWords({ reason: 'refused', error: 'no such agent' })).toBe('no such agent');
+    expect(stepWords({ id: 'a', uses: 'run_automation', with: { name: 'gap_scan' } }, {})).toBe('Runs Gap scan');
+    expect(stepWords({ id: 'a', uses: 'call_api', with: { method: 'GET', path: '/api/v0/turns' } }, {})).toBe('Calls GET /api/v0/turns');
+    expect(stepWords({ id: 'a', uses: 'ask_agent', with: { agent: '{inputs.who}', prompt: '{event.turn}' } }, {})).toBe('Asks [input who]: [turn that finished]');
+    const steps = [{ id: 'a', uses: 'x' }, { id: 'b', uses: 'x' }, { id: 'c', uses: 'x', needs: [] }];
+    expect(steps.map((_, i) => waitWords(steps, i))).toEqual(['At once', 'After a', 'At once']);
+  });
+  it('a file half typed gives no fields, and never throws', async () => {
+    for (const t of ['', 'inputs: [', 'inputs: {properties: 3}', '- a']) expect(await inputsOfFile(t)).toBeUndefined();
+    expect((await inputsOfFile('inputs: {properties: {a: null}}'))!.properties).toEqual({ a: {} });
+  });
+});

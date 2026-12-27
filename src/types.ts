@@ -4,6 +4,7 @@ import type { FolderInfo } from './data/folders';
 import type { FolderListing } from './data/folderBrowse';
 import type { TurnState } from './data/turnState';
 import type { MessageState, Sent } from './data/steer';
+import type { AutomationsApi } from './data/automations';
 import type { IntegrationsApi, SavedFor } from './data/integrations';
 import type { ApiKey, CostRow, KeyMade, KeyPolicy, KeyRequest, MadeKey } from './data/apiKeys';
 import type { AgentCreate, AgentPackage, CatalogPackage, MadeFrom, PackageSummary } from './data/packages';
@@ -171,9 +172,9 @@ export interface Turn {
 
 // Who started a turn when the person did not (origin on GET /api/v0/turns).
 export interface TurnOrigin {
-  kind: 'asked' | 'result';
+  kind: 'asked' | 'result' | 'automation';
   // asked: the session and turn that asked. result: the session and turn the
-  // work ran in.
+  // work ran in. automation: those of the turn that started the run, if one did.
   session?: string;
   turn?: string;
   // result: the kind of the work's turn, turn or review, and the agent.
@@ -182,6 +183,11 @@ export interface TurnOrigin {
   // result: the id of the message the delivered work answers (the ask), from
   // origin.reply_to. Absent in records from before 0.6.14.
   replyTo?: string;
+  // automation: the step of a run that started the turn. result: the run whose
+  // result this is, with no step.
+  automation?: string;
+  run?: string;
+  step?: string;
 }
 
 // One answer of a turn: the whole text of a reply that ended it, and when.
@@ -1119,6 +1125,8 @@ export interface DataSource {
   removeSecret?(name: string, version: string): Promise<void>;
   // The integrations (data/integrations.ts); null on a service without them.
   integrations?(): Promise<IntegrationsApi | null>;
+  // The automations (data/automations.ts); null on a service without them.
+  automations?(): Promise<AutomationsApi | null>;
   // AgentBus's own keys and their lines (data/apiKeys.ts), for the API
   // keys page and an agent's page. takesKeyPolicy and takesCosts: whether the
   // service has them, from its OpenAPI description. createApiKey's reply holds

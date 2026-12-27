@@ -34,12 +34,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
+  Play,
   Plug,
   Plus,
   Server,
   ShieldCheck,
   Trash2,
   Unplug,
+  Workflow,
   X,
 } from 'lucide-react';
 
@@ -61,6 +63,10 @@ export const PencilIcon: React.FC = () => <Pencil size={12} strokeWidth={1.8} ar
 // in the right pane, add, and remove.
 export const InfoIcon: React.FC = () => <Info size={14} strokeWidth={1.8} aria-hidden="true" />;
 
+export const RunIcon: React.FC = () => <Play size={13} strokeWidth={1.8} aria-hidden="true" />;
+
+export const StopIcon: React.FC = () => <CircleStop size={13} strokeWidth={1.8} aria-hidden="true" />;
+
 export const TrashIcon: React.FC = () => <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />;
 
 // OutsideIcon marks a link that leaves the cockpit.
@@ -72,6 +78,7 @@ export const KeyIcon: React.FC = () => <KeyRound size={16} strokeWidth={1.7} ari
 export const SignInIcon: React.FC = () => <LogIn size={16} strokeWidth={1.7} aria-hidden="true" />;
 export const ModelIcon: React.FC = () => <Cpu size={16} strokeWidth={1.7} aria-hidden="true" />;
 export const IntegrationIcon: React.FC = () => <Plug size={16} strokeWidth={1.7} aria-hidden="true" />;
+export const AutomationIcon: React.FC = () => <Workflow size={16} strokeWidth={1.7} aria-hidden="true" />;
 export const AppIcon: React.FC = () => <LayoutGrid size={16} strokeWidth={1.7} aria-hidden="true" />;
 export const MachineIcon: React.FC = () => <Server size={16} strokeWidth={1.7} aria-hidden="true" />;
 

@@ -24,6 +24,8 @@ import { useTabShown } from './data/useTabShown';
 import { useHiddenTurnWatch } from './data/useHiddenTurnWatch';
 import { ReadError, SecretsApi } from './components/SecretField';
 import { ApiKeysPage, LineDrafts } from './components/ApiKeys';
+import { AutomationsPage } from './components/AutomationsPage';
+import { OpenRun } from './components/RunLink';
 import { IntegrationsPage } from './components/IntegrationsPage';
 import { TokensPage } from './components/TokensPage';
 import { ModelsPage } from './components/ModelsPage';
@@ -92,6 +94,7 @@ function ownPageShown(page: string, d: DataSource): boolean {
   if (page === 'agents') return !!d.listAgents;
   if (page === 'models') return !!(d.listSecrets && d.putSecret && d.removeSecret);
   if (page === 'keys') return !!(d.takesKeyPolicy && d.listApiKeys && d.ownApiKey && d.createApiKey && d.updateApiKey && d.apiKeyMade && d.revokeApiKey);
+  if (page === 'automations') return !!d.automations;
   if (page === 'integrations' || page === 'packages') return !!d.integrations;
   if (page === 'tokens') return !!(d.integrations && d.listSecrets && d.putSecret && d.removeSecret);
   return page === 'map';
@@ -374,14 +377,19 @@ interface AppProps {
   queue?: QueueSource;
 }
 
-// App gives every message on its screens a way to open a key it names.
+// App gives every message on its screens a way to open a key it names, and
+// what names a run a way to open it.
 export const App: React.FC<AppProps> = (props) => {
   const [page, goPage] = usePage();
   const keys = !!props.dataSource && ownPageShown('keys', props.dataSource);
   const openKey = useMemo(() => (keys ? (id: string) => goPage('keys', `#${id}`) : undefined), [keys, goPage]);
+  const runs = !!props.dataSource && ownPageShown('automations', props.dataSource);
+  const openRun = useMemo(() => (runs ? (id: string) => goPage('automations', `#${id}`) : undefined), [runs, goPage]);
   return (
     <OpenKey.Provider value={openKey}>
-      <Screens {...props} page={page} goPage={goPage} />
+      <OpenRun.Provider value={openRun}>
+        <Screens {...props} page={page} goPage={goPage} />
+      </OpenRun.Provider>
     </OpenKey.Provider>
   );
 };
@@ -394,11 +402,11 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // from the one stream (subscribe, below).
   // Off the cockpit (Apps, Models), and in a hidden tab, the app holds
   // no stream (useTabShown says why). The map keeps it: its nodes come and go with the
-  // sessions. Agents keeps it for each agent's status and plan. Machines wants it for its machines and its queue.
+  // sessions. Agents keeps it for each agent's status and plan, Automations for its runs. Machines wants it for its machines and its queue.
   const pageShown = ownPageShown(page, dataSource);
   const tabShown = useTabShown();
   const wish: StreamWish =
-    tabShown && (!pageShown || page === 'agents' || page === 'map') ? 'always' : tabShown && page === 'machines' ? 'if-it-tells' : 'no';
+    tabShown && (!pageShown || page === 'agents' || page === 'automations' || page === 'map') ? 'always' : tabShown && page === 'machines' ? 'if-it-tells' : 'no';
   const feed = useListFeed(dataSource, wish);
   // The turn list, read again when the feed says so.
   const queueView = useQueue(queue, feed);
@@ -1564,9 +1572,9 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       costs: d.listCosts ? async (by, from) => ((await sums) ? d.listCosts!(by, from) : []) : undefined,
     };
   }, [dataSource]);
-  // Whether this service's keys hold lines, and whether it has integrations,
-  // by its own description. Until it says, their pages are in the nav.
-  const [kinds, setKinds] = useState<{ keys?: boolean; integrations?: boolean }>({});
+  // Whether this service's keys hold lines, and whether it has integrations and
+  // automations, by its own description. Until it says, their pages are in the nav.
+  const [kinds, setKinds] = useState<{ keys?: boolean; integrations?: boolean; automations?: boolean }>({});
   useEffect(() => {
     let active = true;
     setKinds({});
@@ -1579,16 +1587,21 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       (i) => active && setKinds((o) => ({ ...o, integrations: !!i })),
       () => undefined,
     );
+    dataSource.automations?.().then(
+      (a) => active && setKinds((o) => ({ ...o, automations: !!a })),
+      () => undefined,
+    );
     return () => {
       active = false;
     };
   }, [dataSource, keysApi]);
   // The foot nav: the pages this source has.
-  const has = (p: Page) => p === 'cockpit' || (ownPageShown(p, dataSource) && !(p === 'keys' && kinds.keys === false) && !((p === 'integrations' || p === 'packages' || p === 'tokens') && kinds.integrations === false));
+  const has = (p: Page) => p === 'cockpit' || (ownPageShown(p, dataSource) && !(p === 'keys' && kinds.keys === false) && !(p === 'automations' && kinds.automations === false) && !((p === 'integrations' || p === 'packages' || p === 'tokens') && kinds.integrations === false));
   const go = (p: Page, hash = '') => (has(p) ? () => goPage(p, hash) : undefined);
   const nav: Nav = {
     cockpit: go('cockpit'),
     agents: go('agents'),
+    automations: go('automations'),
     apps: go('apps'),
     machines: go('machines'),
     keys: go('keys'),
@@ -2499,6 +2512,21 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     );
   }
   if (pageShown && page === 'models') return <ModelsPage {...foot} api={secretsApi!} agents={savedAgents} />;
+  if (pageShown && page === 'automations') {
+    return (
+      <AutomationsPage
+        {...foot}
+        source={dataSource}
+        feed={feed}
+        titleOf={titleOf}
+        onOpenSession={(id) => {
+          goPage('cockpit');
+          openSession(id);
+          columns.forward('convo');
+        }}
+      />
+    );
+  }
   if (pageShown && page === 'integrations') return <IntegrationsPage {...foot} source={dataSource} onNew={nav['packages#integrations']} onToken={nav.tokens} />;
   if (pageShown && page === 'tokens') return <TokensPage {...foot} source={dataSource} api={secretsApi!} />;
   if (pageShown && page === 'packages') {

@@ -19,8 +19,10 @@ import { steerNotes } from './steer';
 // runners: GET /runners. busy: the turns each machine there runs and has
 // waiting, which only the Machines page shows. sessions: GET /sessions, read
 // by a timer alone, while the stream that keeps it current is down.
-export type ListName = 'turns' | 'ons' | 'sent' | 'runners' | 'busy' | 'sessions';
-const ALL: readonly ListName[] = ['turns', 'ons', 'sent', 'runners', 'busy'];
+// automations: what the Automations page lists, with when each starts next and
+// its runs. run: the steps of a run open there.
+export type ListName = 'turns' | 'ons' | 'sent' | 'runners' | 'busy' | 'sessions' | 'automations' | 'run';
+const ALL: readonly ListName[] = ['turns', 'ons', 'sent', 'runners', 'busy', 'automations', 'run'];
 
 // What the Machines page needs besides (tellsMachines). Each is only a reason
 // to read the machines again: join.name on the first two is the asker's own
@@ -43,8 +45,15 @@ const LISTS: Readonly<Record<string, readonly ListName[]>> = {
   'turn.taken': ['turns', 'sent', 'busy'],
   'turn.started': ['turns', 'sent', 'busy'],
   'turn.ended': ['turns', 'sent', 'busy'],
-  'on.registered': ['ons'],
-  'on.removed': ['ons'],
+  'on.registered': ['ons', 'automations'],
+  'on.removed': ['ons', 'automations'],
+  'on.skipped': ['automations'],
+  'automation.added': ['automations'],
+  'automation.removed': ['automations'],
+  'automation.run.started': ['automations', 'run'],
+  'automation.run.ended': ['automations', 'run'],
+  'automation.step.started': ['run'],
+  'automation.step.ended': ['run'],
   'runner.enrolled': ['runners'],
   // A machine asked for no work for a minute: the list now reads it offline.
   'runner.gone': ['runners'],
@@ -62,7 +71,9 @@ export function listsOf(e: CockpitEvent): readonly ListName[] {
   // A message the running turn took in as a note: its own turn leaves the
   // queue with no turn.started and no turn.ended. This event says it was given.
   if (e.kind === 'context.added') return steerNotes([e]).length > 0 ? ['turns', 'sent', 'busy'] : [];
-  return Object.prototype.hasOwnProperty.call(LISTS, e.kind) ? LISTS[e.kind] : [];
+  const lists = Object.prototype.hasOwnProperty.call(LISTS, e.kind) ? LISTS[e.kind] : [];
+  // A step's turn is made after the step started: the run names it from here.
+  return e.kind === 'turn.asked' && (e.origin as { kind?: string } | undefined)?.kind === 'automation' ? [...lists, 'run'] : lists;
 }
 
 const NEEDED = ['turn.asked', 'on.registered', 'on.removed', 'runner.enrolled', 'runner.gone', 'runner.reported', 'runner.removed'];
