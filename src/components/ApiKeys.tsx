@@ -9,7 +9,6 @@ import {
   FormLines,
   hasSwitches,
   isStale,
-  KeyMade,
   KeyNode,
   keyTree,
   MadeKey,
@@ -29,6 +28,7 @@ import type { FootProps } from './ColumnFoot';
 import { Cost } from './Cost';
 import { Button, FieldLabel, NewButton, SaveReset, Seg, Switch } from './Controls';
 import { ConfirmDialog, Dialog, DialogActions } from './Dialog';
+import { KeyEnds } from './KeyEnds';
 import { AgentIcon, CopyButton, KeyIcon, SignInIcon, Status } from './Icons';
 import { Facts, InfoPanel } from './InfoPanel';
 import { Loading, Notice, WithCode } from './Notice';
@@ -415,59 +415,44 @@ export const RevokeDialog: React.FC<{
   onDone: () => void;
   onClose: () => void;
 }> = ({ k, name, me, api, onOpenTurn, onDone, onClose }) => {
-  const [made, setMade] = useState<KeyMade | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.made(k.id).then(
-      (m) => live && setMade(m),
-      (e: Error) => live && setReadError(e.message),
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, k.id]);
-  const keys = made?.ends.keys ?? [];
-  const agents = made?.ends.agents ?? [];
-  const turns = made?.goes_on.turns ?? [];
   const line = (
     <>
       <p>
         It stops working now, with every key below it.
       </p>
       <p>This cannot be undone: make a new key instead.</p>
-      {!made && !readError && <Loading />}
-      {readError && <Notice kind="error">{readError}</Notice>}
-      {made && (
-        <div className="kvs key-ends">
-          <span>Ends</span>
-          <span>
-            {keys.length + agents.length === 0
-              ? 'Nothing below it.'
-              : [...keys.map((x) => `key ${x.name}, ${x.id}`), ...agents.map((a) => `agent ${a.name}`)].join('; ')}
-            {made.ends.ons.length ? `; ${made.ends.ons.length} on${made.ends.ons.length === 1 ? '' : 's'}` : ''}
-          </span>
-          <span>Goes on</span>
-          <span className="key-goes-on">
-            {turns.length === 0
-              ? 'No turn it asked for is running or waiting.'
-              : turns.map((t, i) => (
-                  <React.Fragment key={t.id}>
-                    {i > 0 && '; '}
-                    {onOpenTurn ? (
-                      <Button kind="link" className="key-open-turn" onClick={() => onOpenTurn(t.session)}>
-                        {t.id}
-                      </Button>
-                    ) : (
-                      <code>{t.id}</code>
-                    )}{' '}
-                    ({t.state})
-                  </React.Fragment>
-                ))}
-            {turns.length > 0 && '. Open one to stop it.'}
-          </span>
-        </div>
-      )}
+      <KeyEnds id={k.id} made={api.made}>
+        {({ ends, goes_on: { turns } }) => (
+          <div className="kvs key-ends">
+            <span>Ends</span>
+            <span>
+              {ends.keys.length + ends.agents.length === 0
+                ? 'Nothing below it.'
+                : [...ends.keys.map((x) => `key ${x.name}, ${x.id}`), ...ends.agents.map((a) => `agent ${a.name}`)].join('; ')}
+              {ends.ons.length ? `; ${ends.ons.length} on${ends.ons.length === 1 ? '' : 's'}` : ''}
+            </span>
+            <span>Goes on</span>
+            <span className="key-goes-on">
+              {turns.length === 0
+                ? 'No turn it asked for is running or waiting.'
+                : turns.map((t, i) => (
+                    <React.Fragment key={t.id}>
+                      {i > 0 && '; '}
+                      {onOpenTurn ? (
+                        <Button kind="link" className="key-open-turn" onClick={() => onOpenTurn(t.session)}>
+                          {t.id}
+                        </Button>
+                      ) : (
+                        <code>{t.id}</code>
+                      )}{' '}
+                      ({t.state})
+                    </React.Fragment>
+                  ))}
+              {turns.length > 0 && '. Open one to stop it.'}
+            </span>
+          </div>
+        )}
+      </KeyEnds>
     </>
   );
   return (

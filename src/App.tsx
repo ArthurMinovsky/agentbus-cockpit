@@ -1487,8 +1487,9 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   }, [dataSource, foldersFor]);
   const pathOfFolder = useMemo(() => (picking ? folderPaths(allSessions ?? [], folders) : undefined), [picking, allSessions, folders]);
   useEffect(() => {
-    // API keys names each agent's key by its agent, and Models who uses a key.
-    if (!dataSource.listAgents || agentsDialog !== null || (page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models')) return;
+    // API keys names each agent's key by its agent, Models who uses a key, and
+    // Automations whose key one belongs to.
+    if (!dataSource.listAgents || agentsDialog !== null || (page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models' && page !== 'automations')) return;
     let active = true;
     dataSource.listAgents().then(
       (list) => active && setSavedAgents(list),
@@ -2420,6 +2421,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     onAddAgent: canKeepAgents ? () => setAgentsDialog({}) : undefined,
     onEditAgent: canKeepAgents && dataSource.updateAgent ? (a: SavedAgent) => setAgentsDialog({ edit: a }) : undefined,
     onRemoveAgent: canKeepAgents && dataSource.removeAgent ? removeAgent : undefined,
+    keyMade: kinds.keys ? keysApi?.made : undefined,
     subscriptions: subs,
     secrets,
     machines: runners.runners,
@@ -2517,6 +2519,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       <AutomationsPage
         {...foot}
         source={dataSource}
+        agents={savedAgents}
         feed={feed}
         titleOf={titleOf}
         onOpenSession={(id) => {

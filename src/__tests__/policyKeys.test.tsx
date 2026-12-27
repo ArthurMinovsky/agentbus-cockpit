@@ -468,6 +468,23 @@ describe('revoking a key', () => {
     expect(window.location.pathname).toBe('/');
   });
 
+  it('says which automations stop with it, and nothing where none do or the service does not tell', async () => {
+    const stops = async (automations?: string[]) => {
+      service(NEW, ALL, (_m, path) => (path.endsWith('/made') ? json({ ...MADE, ends: { ...MADE.ends, automations } }) : undefined));
+      const c = await open();
+      await click(row(c, NONE.id).querySelector('.act-remove'));
+      await flushTurns();
+      expect(ask(c)!.querySelector('.key-ends')).not.toBeNull();
+      const said = ask(c)!.querySelector('.form-warn')?.textContent;
+      unmountAll();
+      return said;
+    };
+    expect(await stops(['a', 'b', 'c'])).toBe('This stops 3 automations: a, b, c.');
+    expect(await stops(['a'])).toBe('This stops 1 automation: a.');
+    expect(await stops([])).toBeUndefined();
+    expect(await stops()).toBeUndefined();
+  });
+
   it('revokes, then reads the list again', async () => {
     const s = service(NEW);
     const c = await open();

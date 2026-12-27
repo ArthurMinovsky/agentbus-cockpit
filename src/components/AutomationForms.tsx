@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { policyParts } from '../data/apiKeys';
-import { AutomationInputs, AutomationPlan, AutomationsApi, AutomationSource, AutomationView, givenInputs, inputsOfFile, inputValues, valueText } from '../data/automations';
+import { AutomationInputs, AutomationPlan, AutomationsApi, AutomationSource, AutomationView, givenInputs, inputsOfFile, inputValues, Starts, valueText } from '../data/automations';
 import { newKey } from '../data/jobs';
 import { AutomationSteps } from './AutomationSteps';
 import { Button, FieldLabel, Select, Switch } from './Controls';
 import { Dialog, DialogActions, DialogBody } from './Dialog';
-import { Facts } from './InfoPanel';
 import { Loading, Notice } from './Notice';
 import { ReadError, useRead } from './SecretField';
 
@@ -183,6 +182,15 @@ export const RunDialog: React.FC<{
 
 const FILE = 'file';
 
+// Whose the one to add will be, with which key its runs act, and who hears.
+const runsWords = (on: Starts | null | undefined): string[] => {
+  const own = !!(on?.schedule || on?.event);
+  return [
+    `It belongs to your key and ends with it. ${own ? `A run that starts by itself acts with your key${on?.call ? ', and one that is called with the key of who calls it' : ''}.` : 'A run acts with the key of who calls it.'}`,
+    `No session hears the result${on?.call ? ' unless an agent calls it: that agent does' : ''}. Read it on this page, under the run.`,
+  ];
+};
+
 export const NewAutomationDialog: React.FC<{
   api: AutomationsApi;
   // What an automation is called here, by its name.
@@ -331,17 +339,23 @@ export const NewAutomationDialog: React.FC<{
             )}
             {needWords(false) && <Notice kind="warn">{`Not here: ${needWords(false)}. It can be added, and a step that needs one fails.`}</Notice>}
             {needWords(undefined) && <Notice kind="warn">{`Your key may not see whether these are here: ${needWords(undefined)}.`}</Notice>}
-            {(plan.key || plan.lines) && <FieldLabel name="Its key" />}
-            {plan.key && <span className="nd-note">{plan.key}</span>}
             {plan.lines && (
-              <Facts
-                of={[
-                  ['It may', policyParts(plan.lines).allow],
-                  ['It may not', policyParts(plan.lines).forbid],
-                ]}
-              />
+              <>
+                <FieldLabel name="Your key must allow" />
+                <span className="nd-note auto-needs">{policyParts(plan.lines).allow}</span>
+              </>
             )}
             {why('lines')}
+            {plan.valid && (
+              <>
+                <FieldLabel name="Its runs" />
+                {runsWords(plan.package?.on).map((w) => (
+                  <span key={w} className="nd-note">
+                    {w}
+                  </span>
+                ))}
+              </>
+            )}
           </div>
         )}
       </DialogBody>

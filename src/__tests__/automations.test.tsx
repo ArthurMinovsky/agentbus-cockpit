@@ -99,6 +99,7 @@ function service() {
     fail: {} as Record<string, [number, object]>,
     hold: {} as Record<string, Promise<void>>,
     sessions: [] as object[],
+    agents: [] as object[],
     turns: [] as object[],
     send: (kind: string, more: object = {}) => act(async () => streams.forEach((c) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id: `e${++seq}`, seq, kind, time: '2026-12-27T09:00:00Z', session: '', ...more })}\n\n`)))),
   };
@@ -117,12 +118,12 @@ function service() {
     if (path === '/sessions') return json(200, { store: 'st', seq: 1, sessions: s.sessions });
     if (path === '/turns') return json(200, { store: 'st', seq: 1, turns: s.turns, next_before: null });
     if (path === '/events') return new Response(new ReadableStream({ start: (c) => void streams.push(c) }), { status: 200 });
-    if (path === '/agents') return json(200, { agents: [] });
+    if (path === '/agents') return json(200, { agents: s.agents });
     if (path === '/ons') return json(200, { ons: [] });
     if (path === '/packages') return json(200, { packages: s.packages });
     if (path === '/packages/automation/gap_scan') return json(200, gapScan());
     if (path === '/keys/me') return json(200, { id: KEY, name: 'me', policy: {} });
-    if (path === '/keys') return json(200, { keys: [{ id: KEY, name: 'automation gap_scan', policy: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } }] });
+    if (path === '/keys') return json(200, { keys: [{ id: KEY, name: 'ci', policy: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } }] });
     if (path === '/automations' && method === 'GET')
       return json(200, { automations: Object.values(s.files).map((p) => ({ name: p.package, version: p.version, title: p.title, summary: p.description.split('\n')[0], on: p.on, added: '2026-12-25T07:00:00Z', ...s.says[p.package], ...(s.runsHidden ? { runs_hidden: true } : { last_run: s.runs.find((r) => r.automation === p.package) }) })) });
     if (path === '/automations' && body?.dry_run) return json(200, s.plan ?? { valid: true });
@@ -275,12 +276,11 @@ describe('what is set up, and when each starts next', () => {
     const s = service();
     const c = await open();
     expect(mark(row(c, 'after_writer'))).toBeNull();
-    s.says = { gap_scan: { ended_starts: [{ start: 'schedule', reason: 'key_ended', ended: at }] }, after_writer: { ended_starts: [{ start: 'event', reason: 'withdrawn', ended: at }] } };
-    await s.send('on.removed', { on: { automation: 'gap_scan', reason: 'key_ended' } });
+    s.says = { gap_scan: { ended_starts: [{ start: 'schedule', reason: 'withdrawn', ended: at }] }, after_writer: { ended_starts: [{ start: 'event', reason: 'withdrawn', ended: at }] } };
+    await s.send('on.removed', { on: { automation: 'gap_scan', reason: 'withdrawn' } });
     await heard();
-    const KEY_ENDED = 'the key it acts with, or one above it, was removed';
     const line = (name: string) => row(c, name).querySelector('.row-line')!.textContent;
-    expect(line('gap_scan')).toBe(`No longer starts every day at 07:00, Belgrade: ${KEY_ENDED}. Still starts when called.`);
+    expect(line('gap_scan')).toBe('No longer starts every day at 07:00, Belgrade: that start was removed. Still starts when called.');
     expect(line('after_writer')).toBe('No longer starts when Writer finishes: that start was removed. Nothing starts it any more.');
     for (const name of ['gap_scan', 'after_writer']) {
       expect(mark(row(c, name))!.getAttribute('data-state')).toBe('needs');
@@ -291,12 +291,33 @@ describe('what is set up, and when each starts next', () => {
     expect(cells(row(c))[1]).toContain('failed');
     await pick(c);
     expect(fact(pane(c), 'Starts')!.textContent).toBe('When called');
-    expect(fact(pane(c), 'No longer')!.textContent).toBe(`Every day at 07:00, Belgrade: ${KEY_ENDED}, ${formatWhen(at)}To bring it back, remove the automation and add it again.`);
+    expect(fact(pane(c), 'No longer')!.textContent).toBe(`Every day at 07:00, Belgrade: that start was removed, ${formatWhen(at)}To bring it back, remove the automation and add it again.`);
     expect(fact(pane(c), 'Next start')).toBeUndefined();
     expect(fact(pane(c), 'Acts with')!.textContent).toBe('The key of who calls it');
     await pick(c, 'after_writer');
     expect(fact(pane(c), 'Starts')!.textContent).toBe('Nothing starts it any more');
     expect(fact(pane(c), 'Acts with')).toBeUndefined();
+  });
+
+  it('says that nothing starts one whose key has ended, and offers no Run', async () => {
+    const at = '2026-12-26T10:00:00Z';
+    const s = service();
+    // A call ends with the key, and has no time.
+    s.says.gap_scan = { ended_starts: [{ start: 'schedule', reason: 'key_ended', ended: at }, { start: 'call', reason: 'key_ended' }] };
+    s.files.after_writer.on = { call: {} };
+    s.says.after_writer = { ended_starts: [{ start: 'call', reason: 'key_ended' }] };
+    const c = await open();
+    const WHY = 'the key it belongs to, or one above it, was removed';
+    const line = (name: string) => row(c, name).querySelector('.row-line')!.textContent;
+    expect(line('gap_scan')).toBe(`No longer starts every day at 07:00, Belgrade, or when called: ${WHY}. Nothing starts it any more.`);
+    expect(line('after_writer')).toBe(`No longer starts when called: ${WHY}. Nothing starts it any more.`);
+    expect(c.querySelector('.act-run')).toBeNull();
+    expect(row(c).querySelector('.act-remove')).not.toBeNull();
+    await pick(c);
+    expect(fact(pane(c), 'Starts')!.textContent).toBe('Nothing starts it any more');
+    expect(fact(pane(c), 'No longer')!.textContent).toContain(`Every day at 07:00, Belgrade, or when called: ${WHY}, ${formatWhen(at)}`);
+    expect(fact(pane(c), 'Acts with')).toBeUndefined();
+    expect(fact(pane(c), 'Belongs to')!.textContent).toBe(KEY);
   });
 
   it('says the last skip, with the key it names as a link', async () => {
@@ -464,16 +485,32 @@ describe('what runs now, and how it stops', () => {
 });
 
 describe('what it may do', () => {
-  it('links to its own key, where its lines are, and shows no key id', async () => {
-    service();
+  it('links once to the key it belongs to, where its lines are, and says whose it is', async () => {
+    const s = service();
     const c = await open();
     await pick(c);
-    const with_ = fact(pane(c), 'Acts with')!;
-    expect(with_.textContent).toBe('Its own key. When called: the key of who calls it');
-    expect(pane(c)!.textContent).not.toContain(KEY);
-    await press(with_.querySelector('a'));
+    const of = fact(pane(c), 'Belongs to')!;
+    expect(of.textContent).toBe(KEY);
+    expect(fact(pane(c), 'Acts with')!.textContent).toBe('That key; when called, the key of who calls it');
+    expect(pane(c)!.querySelectorAll('a[href^="/keys"]').length).toBe(1);
+    await press(of.querySelector('a'));
     expect(window.location.pathname + window.location.hash).toBe(`/keys#${KEY}`);
     expect(c.querySelector('.info-panel')!.textContent).toContain('Scout');
+    unmountAll();
+    s.agents = [{ id: 'a_1', name: 'Planner', harness: 'claude', access: 'subscription', key_id: KEY }];
+    s.files.gap_scan.on = { call: {} };
+    const again = await open('/automations#gap_scan');
+    expect(fact(pane(again), 'Belongs to')!.textContent).toBe(`The key of Planner, ${KEY}`);
+    expect(fact(pane(again), 'Acts with')!.textContent).toBe('The key of who calls it');
+  });
+
+  it('says so when your key may not read the key it belongs to', async () => {
+    const s = service();
+    Object.assign(s.says.gap_scan, { key: undefined });
+    const c = await open();
+    await pick(c);
+    expect(fact(pane(c), 'Belongs to')!.textContent).toBe('A key your key may not read');
+    expect(pane(c)!.querySelector('a[href^="/keys"]')).toBeNull();
   });
 });
 
@@ -539,7 +576,7 @@ describe('Remove', () => {
     await pick(c);
     await press(row(c).querySelector('.act-remove'));
     expect(writes(s)).toEqual([]);
-    expect(c.querySelector('.auto-remove-ask')!.textContent).toContain('Its runs at work stop');
+    expect(c.querySelector('.auto-remove-ask .nd-note')!.textContent).toBe('Its runs at work stop, and nothing starts it again. Its agents and the key it belongs to stay. To bring it back, add its file again: copy that from its detail first.');
     await press(c.querySelector('.confirm-go'));
     expect(writes(s).map((r) => [r.method, r.path])).toEqual([['DELETE', '/automations/gap_scan']]);
     expect(row(c)).toBeNull();
@@ -558,7 +595,7 @@ describe('Remove', () => {
 });
 
 describe('Add', () => {
-  const PLAN = { valid: true, name: 'gap_scan', package: gapScan(), steps: ['First, scan calls ask_agent (POST /api/v0/turns).'], agents: [{ name: 'Scout', met: false }, { name: 'Steward' }], integrations: [{ name: 'github', met: true }], key: 'A run its schedule starts acts with a key of its own.', lines: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } };
+  const PLAN = { valid: true, name: 'gap_scan', package: gapScan(), steps: ['First, scan calls ask_agent (POST /api/v0/turns).'], agents: [{ name: 'Scout', met: false }, { name: 'Steward' }], integrations: [{ name: 'github', met: true }], key: 'The words of the service.', lines: { allow: [{ action: 'startTurn', on: 'Agent::Scout' }, { action: 'registerOn', on: 'Session::' }] } };
   const start = async (s: ReturnType<typeof service>) => {
     delete s.files.gap_scan;
     const c = await open();
@@ -588,7 +625,13 @@ describe('Add', () => {
     expect(plan.textContent).not.toContain('POST');
     expect(plan.textContent).toContain('Not here: agent Scout.');
     expect(plan.textContent).toContain('Your key may not see whether these are here: agent Steward.');
-    expect(fact(plan, 'It may')!.textContent).toBe('start turn on agent Scout');
+    // What the key that adds it must allow, whose it is, and that nobody hears.
+    expect([...plan.querySelectorAll(':scope > .nd-note')].map((x) => x.textContent)).toEqual([
+      'start turn on agent Scout, set a schedule or a watch on a new session',
+      'It belongs to your key and ends with it. A run that starts by itself acts with your key, and one that is called with the key of who calls it.',
+      'No session hears the result unless an agent calls it: that agent does. Read it on this page, under the run.',
+    ]);
+    expect(plan.textContent).not.toMatch(/Its key|The words of the service/);
     expect(go(c).textContent).toBe('Add');
     // What changes after the check is checked again.
     await type(c.querySelector('[name="input-session"]'), 's_other');
@@ -602,6 +645,19 @@ describe('Add', () => {
     expect(pane(c)!.getAttribute('aria-label')).toBe('Daily gap scan');
   });
 
+  it.each([
+    [{ call: {} }, 'A run acts with the key of who calls it.', 'No session hears the result unless an agent calls it: that agent does.'],
+    [{ schedule: { every: '1d' } }, 'A run that starts by itself acts with your key.', 'No session hears the result.'],
+  ])('says with which key the runs of one started by %j act, and who hears', async (on, key, hears) => {
+    const s = service();
+    s.plan = { valid: true, package: { ...gapScan(), on } };
+    const c = await start(s);
+    await type(c.querySelector('[name="file"]'), FILE);
+    await submit(c);
+    expect([...c.querySelectorAll('.auto-plan > .nd-note')].map((x) => x.textContent)).toEqual([`It belongs to your key and ends with it. ${key}`, `${hears} Read it on this page, under the run.`]);
+    expect(c.querySelector('.auto-plan')!.textContent).not.toContain('must allow');
+  });
+
   it('has what was typed and the titles of others in the steps, refused or not, and no steps of what is no file', async () => {
     const s = service();
     const c = await start(s);
@@ -612,8 +668,8 @@ describe('Add', () => {
     s.plan = { valid: false, field: 'on', error: 'on: names nothing', package: { ...gapScan(), steps } };
     await submit(c);
     expect([...c.querySelectorAll('.auto-plan [data-step] .row-line')].map((x) => x.textContent)).toEqual(['Runs After the Writer', 'Asks Steward: Tell s_typed']);
-    // It names no key, so there is no heading for one.
-    expect(c.querySelector('.auto-plan')!.textContent).not.toContain('Its key');
+    // It names no line and cannot be added, so of keys and runs it says nothing.
+    expect(c.querySelector('.auto-plan')!.textContent).not.toMatch(/must allow|Its runs/);
     s.plan = { valid: false, field: 'file', error: 'file: is not YAML' };
     await submit(c);
     expect(c.querySelector('.auto-plan')).toBeNull();
@@ -666,9 +722,11 @@ describe('Add', () => {
     await submit(c);
     expect(alertIn(field('input-session'))).toBe('with: session is required');
     expect(alertIn(field('file'))).toBeUndefined();
-    s.plan = { ...PLAN, valid: false, field: 'lines.allow[0]', error: 'your key does not hold a line its own key needs' };
+    s.plan = { ...PLAN, valid: false, field: 'lines', error: 'your key does not allow this It must allow startTurn on Agent::Scout.' };
     await submit(c);
-    expect(alertIn(c.querySelector('.auto-plan'))).toBe('your key does not hold a line its own key needs');
+    expect(alertIn(c.querySelector('.auto-plan'))).toBe('your key does not allow this It must allow startTurn on Agent::Scout.');
+    // What it needs shows beside the refusal.
+    expect(c.querySelector('.auto-needs')!.textContent).toContain('start turn on agent Scout');
     expect(go(c).textContent).toBe('Check');
   });
 
@@ -823,7 +881,7 @@ describe('a key that may not read', () => {
     const c = await open();
     // The read that follows the stream's start is over.
     await heard();
-    s.says.gap_scan = { ended_starts: [{ start: 'schedule', reason: 'key_ended' }] };
+    s.says.gap_scan = { ended_starts: [{ start: 'schedule', reason: 'key_ended' }, { start: 'call', reason: 'key_ended' }] };
     await heard();
     expect(mark(row(c))!.getAttribute('data-state')).toBe('failed');
     await s.send('key.revoked', { key: { id: KEY } });

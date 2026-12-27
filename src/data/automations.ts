@@ -28,7 +28,7 @@ export interface AutomationFacts extends OwnStarts {
   runs_hidden?: boolean;
 }
 
-// What starts one by itself, as it stands now: in the list and in one's answer.
+// What starts one, as it stands now: in the list and in one's answer.
 export interface OwnStarts {
   // When its schedule is next due. Absent without a schedule, and once that ended.
   // With one that lives it is absent only when the key may not read it.
@@ -39,7 +39,8 @@ export interface OwnStarts {
 }
 
 export interface EndedStart {
-  start: 'schedule' | 'event';
+  // call: its key has ended, so nothing starts it.
+  start: 'schedule' | 'event' | 'call';
   // key_ended, withdrawn or run_stopped. Absent when that is not known.
   reason?: string;
   ended?: string;
@@ -88,7 +89,8 @@ export interface AutomationView extends OwnStarts {
   added: string;
   package: AutomationFile;
   with?: Record<string, unknown>;
-  // The id of its own key, when a schedule or an event starts it.
+  // The id of the key it belongs to: the one that added it. Absent when your key
+  // may not read that one.
   key?: string;
 }
 
@@ -158,7 +160,7 @@ export interface AutomationPlan {
   package?: AutomationFile;
   agents?: PlanNeed[];
   integrations?: PlanNeed[];
-  key?: string;
+  // What it asks of the key that adds it, when a schedule or an event starts it.
   lines?: KeyPolicy;
 }
 
@@ -339,16 +341,16 @@ export function startsWords(on: Starts | null | undefined, given: Record<string,
 
 const lower = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
 const ENDS: Record<string, string> = {
-  key_ended: 'the key it acts with, or one above it, was removed',
+  key_ended: 'the key it belongs to, or one above it, was removed',
   withdrawn: 'that start was removed',
   run_stopped: 'a run it was added in was stopped',
 };
-// Each start that has ended, with why, in words. The two that ended for one
-// reason are one. say is startsWords for this automation.
+// Each start that has ended, with why, in words. Those that ended for one reason
+// are one; a call ends with the key, at no time of its own. say is startsWords for this automation.
 export function endedStarts(on: Starts | null | undefined, ended: EndedStart[], say: (on: Starts) => string | undefined): { words: string; at?: string }[] {
   const out: { starts: Starts; reason?: string; at?: string }[] = [];
   for (const e of ended) {
-    const same = out.find((x) => x.reason === e.reason && x.at === e.ended);
+    const same = out.find((x) => x.reason === e.reason && (x.at === e.ended || e.start === 'call'));
     const starts = { [e.start]: on?.[e.start] };
     if (same) Object.assign(same.starts, starts);
     else out.push({ starts, reason: e.reason, at: e.ended });

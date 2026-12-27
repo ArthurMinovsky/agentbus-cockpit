@@ -791,7 +791,7 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw statusError(await apiError(res), res.status);
     const d = (await res.json()) as Partial<KeyMade>;
     return {
-      ends: { keys: apiKeysOf(d.ends), agents: d.ends?.agents ?? [], ons: d.ends?.ons ?? [] },
+      ends: { keys: apiKeysOf(d.ends), agents: d.ends?.agents ?? [], automations: d.ends?.automations, ons: d.ends?.ons ?? [] },
       goes_on: { turns: d.goes_on?.turns ?? [], ons: d.goes_on?.ons ?? [] },
     };
   }

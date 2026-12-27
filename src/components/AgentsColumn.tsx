@@ -5,11 +5,13 @@ import { PlanUsage, planLine, usageOf } from './PlanUsage';
 import { AgentStatus, signInOf } from './SignInDot';
 import { FoldButton, NewButton } from './Controls';
 import { ConfirmDialog } from './Dialog';
+import { KeyEnds } from './KeyEnds';
 import { CopyButton } from './Icons';
 import { Facts, InfoPanel, InfoPart, LongText } from './InfoPanel';
 import { PageFrame } from './PageFrame';
 import { Row, RowAction, Rows } from './Row';
 import { agentHome, HOME_WORD } from '../data/agentHome';
+import type { ApiKeysApi } from '../data/apiKeys';
 import { AGENT_MODE_WORD, agentMode, BOX_WORD } from '../data/agentMode';
 import { formatWhen } from '../utils/format';
 import { AGENT_HELP, harnessName } from '../words';
@@ -29,6 +31,8 @@ interface AgentsListProps {
   // API's words when it is refused.
   onEditAgent?: (agent: SavedAgent) => void;
   onRemoveAgent?: (agentId: string) => Promise<void>;
+  // What ends with a key: an agent's ends with it.
+  keyMade?: ApiKeysApi['made'];
   // The subscriptions control keeps (GET /api/v0/subscriptions), for how
   // much of each agent's plan is left; undefined before
   // the first read, null when the service keeps none.
@@ -49,6 +53,7 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
   onSelectAgent,
   onEditAgent,
   onRemoveAgent,
+  keyMade,
   subscriptions,
   secrets,
   machines,
@@ -105,6 +110,7 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
                 This removes its key{agentHome(removing) === 'agent' && ' and its own home'}, and its sessions take no more turns; their history stays.
               </p>
               <p>This cannot be undone.</p>
+              {keyMade && removing.key_id && <KeyEnds id={removing.key_id} made={keyMade} />}
             </>
           }
           action="Remove"
