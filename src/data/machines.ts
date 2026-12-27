@@ -9,10 +9,18 @@ export function machineName(id: string, runners: Listed): string {
   return runners?.find((r) => r.id === id || r.machine === id)?.name || id;
 }
 
-// Whether there is more than one machine to tell apart. A connector from before
-// 0.5 runs nothing, so it does not count. Where the list cannot be read, the
-// machines the turns name (named) are all that is known.
+// Whether there is more than one machine to tell apart: those listed, and those
+// the turns name, as one that was removed. A connector from before 0.5 runs
+// nothing, so it does not count.
 export function manyMachines(runners: Listed, named: ReadonlySet<string>): boolean {
-  if (runners) return runners.filter((r) => r.role !== 'connector').length > 1;
-  return named.size > 1;
+  const ids = new Set(named);
+  for (const r of runners ?? []) if (r.role !== 'connector') ids.add(r.machine || r.id);
+  return ids.size > 1;
+}
+
+// Whether the service says the machine of a turn (0.7.6), by its OpenAPI
+// description: only then does a waiting turn with none have none decided.
+export function saysMachine(openapi: unknown): boolean {
+  const schemas = (openapi as { components?: { schemas?: Record<string, { properties?: Record<string, unknown> }> } })?.components?.schemas;
+  return !!schemas?.Turn?.properties?.machine;
 }

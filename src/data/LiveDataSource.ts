@@ -2,6 +2,7 @@ import { readOutcome, WorkspaceOutcome } from './outcome';
 import { messageOf, MessageState, sentOf, STEER_API, takesSteer } from './steer';
 import { tellsLists, tellsMachines, Told } from './listEvents';
 import { ARCHIVE_KINDS, archiveRemoves } from './lifecycle';
+import { saysMachine } from './machines';
 import { sessionAgentBody, takesSessionAgent } from './sessionAgent';
 import { hasIntegrations, IntegrationsApi, integrationsApi } from './integrations';
 import { ApiKey, apiKeysOf, CostRow, KeyMade, KeyPolicy, KeyRequest, MadeKey, takesCosts, takesKeyPolicy } from './apiKeys';
@@ -1065,6 +1066,11 @@ export class LiveDataSource implements DataSource {
     if (req.model) tBody.model = req.model;
     if (key) tBody.idempotency_key = key;
     return this.post('/api/v0/turns', tBody);
+  }
+
+  // Whether a turn names its machine (data/machines.ts).
+  async saysMachine(): Promise<boolean> {
+    return saysMachine((await this.describe()).openapi);
   }
 
   // Whether POST /api/v0/sessions picks the workspace (data/sessionStart.ts).

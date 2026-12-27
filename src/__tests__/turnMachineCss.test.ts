@@ -12,6 +12,9 @@ describe('where a turn runs, on a narrow screen', () => {
     expect(narrow).toMatch(/\.rn-queue :is\(tbody, tr, td\) \{ display: block; \}/);
     expect(narrow).toMatch(/\.rn-queue td\[data-col\]::before \{ content: attr\(data-col\)/);
     expect(narrow).toMatch(/\.map-line:has\(\.map-machine\) \{ flex-wrap: wrap; row-gap: 0; \}/);
+    // The map fills the screen and no more: only a page's own columns take their content's width.
+    expect(css).toMatch(/\.page > :is\(\.pg-list, \.pg-main, \.pg-side\) \{ width: auto; flex: none;/);
+    expect(css).not.toMatch(/^\s*\.pg-list, \.pg-main, \.pg-side \{ width: auto/m);
     expect(narrow).toMatch(/\.map-machine \{ order: 1; flex: 0 0 100%;/);
   });
 });

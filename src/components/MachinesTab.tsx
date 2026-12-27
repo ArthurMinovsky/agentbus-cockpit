@@ -38,7 +38,7 @@ export interface RunnerActions {
 export interface MachinesProps extends RunnersState {
   // The turn list, when the service keeps a queue: its queued and running
   // turns. Undefined when it keeps none.
-  queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined };
+  queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined; saysMachine?: boolean };
   // Undefined: a source that cannot decide, and no buttons show.
   actions?: RunnerActions;
   // PUT /api/v0/runners/{id}/turns-at-once. Undefined: the number is shown,
@@ -576,7 +576,7 @@ const RunnerDetail: React.FC<{
 
 // Queue is the turns still waiting for a runner, and those running now: two
 // groups, each under its heading.
-const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined }; runners: RunnersState['runners'] }> = ({ queue, runners }) => {
+const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined; saysMachine?: boolean }; runners: RunnersState['runners'] }> = ({ queue, runners }) => {
   const now = useNow(!!queue?.turns.some((t) => t.state === 'submitted' && t.not_before));
   if (!queue) return <p className="empty rn-queue-all">This service keeps no turns.</p>;
   const waiting = queue.turns.filter((t) => t.state === 'submitted');
@@ -595,11 +595,9 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
       </div>
     </>
   );
-  // An older service never says the machine: turns ran, and none names one.
-  const told = queue.turns.some((t) => t.machine) || !queue.turns.some((t) => t.started);
   const where = (t: ApiTurn) => (
     <td className="rn-where" data-col="Machine">
-      {t.machine ? machineName(t.machine, runners) : told && t.state === 'submitted' ? <span className="dim">not decided yet</span> : '—'}
+      {t.machine ? machineName(t.machine, runners) : queue.saysMachine && t.state === 'submitted' ? <span className="dim">not decided yet</span> : '—'}
     </td>
   );
   return (

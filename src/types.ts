@@ -1067,6 +1067,8 @@ export interface DataSource {
   // GET /api/v0/openapi.json: whether the service steers a message to a
   // running turn (data/steer.ts). Read once, beside the version.
   steers?(): Promise<boolean>;
+  // Whether a turn names its machine, from the same description.
+  saysMachine?(): Promise<boolean>;
   // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
   // from the same OpenAPI description. App reads it once, beside steers.
   takesSessionAgent?(): Promise<boolean>;

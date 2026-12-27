@@ -139,7 +139,7 @@ const draftKey = (id: number) => `draft-${id}`;
 // session's agent, the agent's mode), read once per data source, and once more
 // each time again changes. A read that
 // fails, or a source that cannot ask, says no. Undefined until it answers.
-function useServiceSays(source: DataSource, ask: 'steers' | 'takesSessionAgent' | 'opensOwnWorkspace' | 'archiveRemoves', again?: unknown): boolean | undefined {
+function useServiceSays(source: DataSource, ask: 'steers' | 'takesSessionAgent' | 'opensOwnWorkspace' | 'archiveRemoves' | 'saysMachine', again?: unknown): boolean | undefined {
   const [yes, setYes] = useState<boolean | undefined>(source[ask] ? undefined : false);
   useEffect(() => {
     if (!source[ask]) return;
@@ -1404,21 +1404,31 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const loadTurn = useCallback((sessionId: string, turnId: string) => dataSource.getTurn(sessionId, turnId), [dataSource]);
   const canStart = !!(dataSource.createWorkspace && dataSource.startInWorkspace && dataSource.listAgents);
   // The harnesses the service finds: the agent form reads them.
-  // Kept as last read, so New session opens whole; read once before it is asked for.
-  const [harnessList, setHarnessList] = useState<Harness[] | undefined>(undefined);
+  // Kept as last read, so New session opens whole; read once before it is asked
+  // for. null: they could not be read.
+  const [harnessList, setHarnessList] = useState<Harness[] | null | undefined>(undefined);
   const loadHarnesses = useCallback(async () => {
-    const list = await dataSource.getHarnesses!();
-    setHarnessList(list);
-    return list;
+    try {
+      const list = await dataSource.getHarnesses!();
+      setHarnessList(list);
+      return list;
+    } catch (err) {
+      setHarnessList((l) => l ?? null);
+      throw err;
+    }
   }, [dataSource]);
   useEffect(() => {
-    if (canStart && dataSource.getHarnesses && page === 'cockpit' && !harnessList) loadHarnesses().catch(() => undefined);
+    if (canStart && dataSource.getHarnesses && page === 'cockpit' && harnessList === undefined) loadHarnesses().catch(() => undefined);
   }, [canStart, dataSource, page, harnessList, loadHarnesses]);
   const loadModels = useCallback(
     (h: string, a: string, refresh?: boolean) => dataSource.getModels!(h, a, refresh),
     [dataSource],
   );
-  const loadSaved = useCallback(() => dataSource.listAgents!(), [dataSource]);
+  const loadSaved = useCallback(async () => {
+    const list = await dataSource.listAgents!();
+    setSavedAgents(list);
+    return list;
+  }, [dataSource]);
   // The agent packages a new agent can start from (PackagePicker).
   const loadPackages = useCallback(() => dataSource.listAgentPackages!(), [dataSource]);
   const readPackage = useCallback((name: string) => dataSource.getAgentPackage!(name), [dataSource]);
@@ -1620,6 +1630,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // here too, from its OpenAPI description: the one place that knows what
   // the service is. A read that fails says it does not.
   const steers = useServiceSays(dataSource, 'steers');
+  // Whether a turn names its machine: an older service never does.
+  const saysMachine = useServiceSays(dataSource, 'saysMachine', streamUp);
   // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
   // from the same description. An older service refuses the field.
   const takesAgent = useServiceSays(dataSource, 'takesSessionAgent');
@@ -2515,7 +2527,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
                 taskOf: taskOfWorkspace,
                 commands: commands?.all,
                 onStopCommand: commands?.stop,
-                queue: queueView ? { turns: queueView.turns, error: queueView.error, titleOf } : undefined,
+                queue: queueView ? { turns: queueView.turns, error: queueView.error, titleOf, saysMachine } : undefined,
               }
             : undefined
         }

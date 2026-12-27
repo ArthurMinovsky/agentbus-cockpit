@@ -372,6 +372,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .new-dialog.key-new textarea { font-family: var(--mono); font-size: var(--fs-xs); }
 .key-edit textarea, .app-new textarea, .agent-key textarea { font-family: var(--mono); font-size: var(--fs-xs); }
 .modal-back { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 70; }
+.new-dialog:focus { outline: none; }
 .new-dialog { width: 24rem; max-width: calc(100vw - 1.5rem); background: var(--panel); border: 1px solid var(--line2); border-radius: 0.625rem; padding: 1rem 1rem; display: flex; flex-direction: column; gap: 0.625rem; box-shadow: 0 0.5rem 2rem var(--shadow); }
 .nd-title { font-size: 0.9062rem; font-weight: 650; }
 .new-dialog label, .new-dialog .nd-field { display: flex; flex-direction: column; gap: 0.1875rem; }
@@ -806,7 +807,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 /* Narrow windows: the columns stack and the page scrolls as one. */
 @media (max-width: 900px) {
   .page { flex-direction: column; height: auto; min-height: 100vh; overflow: visible; }
-  .pg-list, .pg-main, .pg-side { width: auto; flex: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .page > :is(.pg-list, .pg-main, .pg-side) { width: auto; flex: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .page .colbody { overflow: visible; }
 .page textarea.pg-text { height: 24rem; }
 }

@@ -52,10 +52,11 @@ export const Dialog: React.FC<DialogProps> = ({ title, label, onClose, busy = fa
 
   useEffect(() => {
     stack.push(id);
-    // Focus moves in: to a field marked autoFocus, else the first control.
+    // Focus moves in: to a field marked autoFocus, else the first control, else
+    // (still loading) the box itself.
     const el = box.current;
     if (el && !el.contains(document.activeElement)) {
-      (el.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ?? el.querySelector<HTMLElement>(FOCUSABLE))?.focus();
+      (el.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ?? el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus();
     }
     // On document, so it runs after the dialog's own fields (a Select closes
     // its menu first and marks the key) and before the cockpit's handler on

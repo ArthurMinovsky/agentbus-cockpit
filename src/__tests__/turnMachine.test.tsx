@@ -7,7 +7,7 @@ import { MapPage } from '../components/MapPage';
 import { RightPanel } from '../components/RightPanel';
 import { ApiTurn, TurnsClient } from '../data/jobs';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { machineName, manyMachines } from '../data/machines';
+import { machineName, manyMachines, saysMachine } from '../data/machines';
 import { workTree } from '../data/tree';
 import { createEmptyUsage } from '../data/turns';
 import { RunnerInfo, SessionSummary, Turn } from '../types';
@@ -64,14 +64,21 @@ describe('a machine’s name', () => {
     for (const none of [undefined, null]) expect(machineName(BOX, none)).toBe(BOX);
   });
 
-  it('there are many when two that run turns are listed, or two are named where no list can be read', () => {
+  it('there are many when two are listed or named, one that was removed too', () => {
     const none = new Set<string>();
     expect(manyMachines(TWO, none)).toBe(true);
-    expect(manyMachines([TWO[0]], new Set([MAC, GONE]))).toBe(false);
+    expect(manyMachines([TWO[0]], new Set([MAC]))).toBe(false);
+    expect(manyMachines([TWO[0]], new Set([MAC, GONE]))).toBe(true);
+    expect(manyMachines([], new Set([MAC, BOX]))).toBe(true);
     expect(manyMachines([TWO[0], machine('run_c', 'old', { role: 'connector' })], none)).toBe(false);
     expect(manyMachines(undefined, new Set([MAC, BOX]))).toBe(true);
     expect(manyMachines(undefined, new Set([MAC]))).toBe(false);
   });
+});
+
+it('whether turns name their machine is in the service’s description', () => {
+  const says = (properties: object) => saysMachine({ components: { schemas: { Turn: { properties } } } });
+  expect([says({ id: {}, machine: {} }), says({ id: {} }), saysMachine(undefined)]).toEqual([true, false, false]);
 });
 
 describe('the turn’s details', () => {
@@ -98,8 +105,8 @@ describe('the turn’s details', () => {
 });
 
 describe('Machines, Turns', () => {
-  const cells = async (turns: ApiTurn[]) => {
-    const r = await render(<MachinesView runners={TWO} error={null} queue={{ turns, error: null }} />);
+  const cells = async (turns: ApiTurn[], saysMachine = true) => {
+    const r = await render(<MachinesView runners={TWO} error={null} queue={{ turns, error: null, saysMachine }} />);
     const heads = [...r.container.querySelectorAll('table.rn-queue')].map((t) => [...t.querySelectorAll('th')].map((h) => h.textContent));
     return { heads, at: (id: string) => r.container.querySelector(`[data-turn="${id}"] .rn-where`)!.textContent };
   };
@@ -124,7 +131,7 @@ describe('Machines, Turns', () => {
   });
 
   it('claims nothing for a service that never says the machine', async () => {
-    expect((await cells([turn('q1', 'a', { state: 'submitted' }), turn('w1', 'b')])).at('q1')).toBe('—');
+    expect((await cells([turn('q1', 'a', { state: 'submitted' })], false)).at('q1')).toBe('—');
   });
 });
 
@@ -152,8 +159,8 @@ describe('the map', () => {
 
 // The whole cockpit on a fake service.
 describe('in the cockpit', () => {
-  const open = async (path: string, runners: RunnerInfo[] | 'refused'): Promise<{ r: Rendered; reads: string[] }> => {
-    const turns = [turn('t_1', 's1', { machine: MAC }), turn('t_2', 's2', { machine: BOX })];
+  const open = async (path: string, runners: RunnerInfo[] | 'refused', second = BOX): Promise<{ r: Rendered; reads: string[] }> => {
+    const turns = [turn('t_1', 's1', { machine: MAC }), turn('t_2', 's2', { machine: second })];
     const reads: string[] = [];
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     vi.stubGlobal('fetch', async (input: string) => {
@@ -184,10 +191,16 @@ describe('in the cockpit', () => {
   });
 
   it('with one machine the map says none', async () => {
-    const { r, reads } = await open('/map', [TWO[0]]);
+    const { r, reads } = await open('/map', [TWO[0]], MAC);
     await mapped(r, reads);
     await flushTurns();
     expect(onMap(r)).toEqual([]);
+  });
+
+  it('with one machine left, the map still tells it from the one that was removed', async () => {
+    const { r } = await open('/map', [TWO[0]], GONE);
+    await until(() => onMap(r).length === 2, 'the machines on the map');
+    expect(onMap(r).sort()).toEqual([GONE, 'mac'].sort());
   });
 
   it('a key that may not read the machines sees their whole ids', async () => {

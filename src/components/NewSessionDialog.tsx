@@ -18,9 +18,10 @@ interface NewSessionDialogProps {
   // The harnesses, to say which agents cannot start here. Optional.
   loadHarnesses?: () => Promise<Harness[]>;
   // Both as they were last read: the dialog opens with them, whole, and reads
-  // them again behind it. Absent: not read yet, so it says Loading… first.
+  // them again behind it. Absent: not read yet, so it says Loading… first. Null:
+  // the harnesses could not be read.
   savedAgents?: SavedAgent[];
-  harnessList?: Harness[];
+  harnessList?: Harness[] | null;
   // Sets the session up (agent, folder, name) and opens its empty
   // conversation, where the first message is sent like every other. Rejects
   // with the API's message when the folder or agent is refused.
@@ -57,8 +58,8 @@ interface NewSessionDialogProps {
 
 // The agent a new session starts on: the one asked for, else the first that can
 // start here. With no harness list, every agent can.
-const canRun = (a: SavedAgent, hs?: Harness[]) => !hs || hs.some((h) => h.name === a.harness && h.found);
-const usualAgent = (list: SavedAgent[], hs: Harness[] | undefined, asked: string) =>
+const canRun = (a: SavedAgent, hs?: Harness[] | null) => !hs || hs.some((h) => h.name === a.harness && h.found);
+const usualAgent = (list: SavedAgent[], hs: Harness[] | null | undefined, asked: string) =>
   list.some((a) => a.id === asked && canRun(a, hs)) ? asked : (list.find((a) => canRun(a, hs))?.id ?? '');
 
 // A path as the service takes one; any other text is a name.
@@ -124,9 +125,11 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   const allFolders = (!noMachines && folderList) || [];
   const machines = machineList ?? [];
   // What is known as it opens: the agents, with the harnesses where they are read.
-  const [known] = useState(() => (savedAgents && (harnessList || !loadHarnesses) ? savedAgents : null));
+  const [known] = useState(() => (savedAgents && (harnessList !== undefined || !loadHarnesses) ? savedAgents : null));
   const [agents, setAgents] = useState<SavedAgent[] | null>(known);
-  const [harnesses, setHarnesses] = useState<Harness[] | undefined>(known ? harnessList : undefined);
+  const [harnesses, setHarnesses] = useState<Harness[] | undefined>((known && harnessList) || undefined);
+  // The list it opened with stands when reading it again fails.
+  const [knownHarnesses] = useState(harnesses);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [agent, setAgent] = useState(() => (known ? usualAgent(known, harnessList, initialAgent ?? '') : (initialAgent ?? '')));
   // The machines a session can start on: each runner that reports its
@@ -238,29 +241,30 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   useEffect(() => {
     let active = true;
     Promise.all([loadAgents(), loadHarnesses ? loadHarnesses().catch(() => undefined) : Promise.resolve(undefined)]).then(
-      ([list, hs]) => {
+      ([list, read]) => {
         if (!active) return;
+        const hs = read ?? knownHarnesses;
         setAgents(list);
         setHarnesses(hs);
         setAgent((cur) => usualAgent(list, hs, cur));
       },
       // The agents it opened with still stand.
-      (err: Error) => active && !known && setAgentsError(err.message)
+      (err: Error) => active && !known && setAgentsError(err.message || 'The agents could not be read.')
     );
     return () => {
       active = false;
     };
-  }, [loadAgents, loadHarnesses, known]);
+  }, [loadAgents, loadHarnesses, known, knownHarnesses]);
 
   // The form is drawn whole, once its agents are known: the agent's line and what
   // its mode offers are in it. It does not wait for the machines or the folders,
   // as a path can be typed meanwhile: their fields have their place from the start.
   const whole = !!agents || !!agentsError;
-  // Drawn after Loading…, its first field takes the focus the dialog had none to give.
+  // Drawn after Loading…, its first field takes the focus the dialog held.
   const [atOnce] = useState(whole);
   const agentField = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (whole && !atOnce) agentField.current?.querySelector<HTMLElement>('button')?.focus();
+    if (whole && !atOnce) agentField.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus();
   }, [whole, atOnce]);
 
   const chosen = agents?.find((a) => a.id === agent);
@@ -285,7 +289,9 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   // until all but one are removed.
   const oneOnly = several && mode === 'direct';
   const rowsOk = !twice && !mixed && !oneOnly && !wheres.some(isNowhere);
-  const machineOk = !byMachine || (!!picked && picked.online);
+  // Not before the machines are read: a typed path is one on the machine picked.
+  const machinesReading = !machineList && !noMachines;
+  const machineOk = !machinesReading && (!byMachine || (!!picked && picked.online));
   const ready = agent !== '' && hasWhere && rowsOk && machineOk && !starting;
 
   const submit = async (e: React.FormEvent) => {
@@ -357,7 +363,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
           )}
           {agentsError && <Notice kind="error">{agentsError}</Notice>}
         </div>
-        {(byMachine || (!machineList && !noMachines)) && (
+        {(byMachine || machinesReading) && (
           <div className="nd-field">
             <FieldLabel name="Machine" />
             <Select
@@ -414,7 +420,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
                     // A path stands for itself; a name is only a way to find a folder.
                     firstMatch={!isPath(rowText(w))}
                     empty={reading ? <Loading /> : undefined}
-                    placeholder={folders.length > 0 || reading ? 'Type a name or a path' : 'Path to a folder'}
+                    placeholder={folders.length > 0 || !folderList ? 'Type a name or a path' : 'Path to a folder'}
                   />
                   {browseFolder && (
                     <Button
