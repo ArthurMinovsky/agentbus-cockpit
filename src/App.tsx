@@ -46,7 +46,7 @@ import { applyList, countedIn, isNewerList, ListCursor, StreamedCost, streamedCo
 import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveStatus';
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
-import { goesWith, runningAsks, sessionTitle, startedByPerson, workTree } from './data/tree';
+import { goesWith, runningAsks, sessionTitle, startedByPerson, withStepTitles, workTree } from './data/tree';
 import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
@@ -602,7 +602,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // say what is stored. The rows show it at once.
   const settledSaid = useMemo(() => archiveSaid.filter((s) => s.settled !== undefined), [archiveSaid]);
   const saved = useMemo(() => withSaid(allSessions ?? [], settledSaid), [allSessions, settledSaid]);
-  const sessions = useMemo(() => withSaid(allSessions ?? [], archiveSaid), [allSessions, archiveSaid]);
+  const sessions = useMemo(() => withStepTitles(withSaid(allSessions ?? [], archiveSaid), queueView?.ofSession), [allSessions, archiveSaid, queueView]);
   // The list shows only the sessions the person started (his rule,
   // 2026-12-09): a session another session asked for, a command included, sits
   // under its asker in the tree of asks (data/tree.ts) and is reached from it

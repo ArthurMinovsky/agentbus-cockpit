@@ -1,9 +1,9 @@
 // Automations (/api/v0/automations, 0.7.6): a written file of steps that runs
 // when it is called, on a schedule, or when an agent's turn ends. The cockpit
 // adds one from its file or a package, runs it, reads its runs, stops one and
-// removes it. A schedule's next time and what was skipped are on the
-// automation's ons (GET /api/v0/ons). The types are the parts of the replies it
-// shows. A key reads only what it may: an on, a name or a list can be missing.
+// removes it. The list says when each starts next, what it skipped and its last
+// run. The types are the parts of the replies the cockpit shows. A key reads only
+// what it may: a name or a time can be missing.
 import { clip } from '../utils/format';
 import type { KeyPolicy } from './apiKeys';
 import type { Ask } from './integrations';
@@ -21,6 +21,22 @@ export interface AutomationFacts {
   summary: string;
   on?: Starts | null;
   added: string;
+  // The run that started last. Absent when none did, and when runs_hidden.
+  last_run?: RunFacts;
+  // The key may not read its runs.
+  runs_hidden?: boolean;
+  // When its schedule is next due. Absent without one that lives, and when the
+  // key may not read it: the service does not say which.
+  due?: string;
+  skipped?: Skipped;
+}
+
+// The last start skipped, and why.
+export interface Skipped {
+  due?: string;
+  reason: string;
+  error?: string;
+  times?: number;
 }
 
 export interface AutomationInput {
@@ -72,8 +88,8 @@ export interface RunFacts {
   failed_step?: string;
   started: string;
   ended?: string;
-  // What started it. In one run's answer; the list does not say it (0.7.6).
-  trigger?: string;
+  // What started it: call, step, schedule or event.
+  trigger: string;
 }
 
 export interface RunStep {
@@ -102,14 +118,8 @@ export interface RunPage {
   runs: RunFacts[];
   // There are older ones.
   more: boolean;
-}
-
-// An on that starts an automation, as GET /api/v0/ons lists it.
-export interface AutomationOn {
-  automation?: string;
-  filter?: { agent?: string; session?: string; automation?: string };
-  due?: string;
-  skipped?: { due?: string; reason: string; error?: string; times?: number };
+  // The key may not read them, so none shown does not say there are none.
+  hidden: boolean;
 }
 
 // What is added: a file as text, or a package by its name.
@@ -140,12 +150,9 @@ export interface AutomationPlan {
 export interface AutomationsApi {
   list: () => Promise<AutomationFacts[]>;
   one: (name: string) => Promise<AutomationView>;
-  // The newest runs, of one automation or of all.
-  runs: (limit: number, name?: string) => Promise<RunPage>;
+  // The newest runs of one automation.
+  runs: (limit: number, name: string) => Promise<RunPage>;
   run: (id: string) => Promise<RunView>;
-  ons: () => Promise<AutomationOn[]>;
-  // Whether a key has ended. Rejects when this one may not know.
-  keyEnded: (id: string) => Promise<boolean>;
   // key: the same press sent again starts no second run.
   start: (name: string, inputs: Record<string, unknown>, key: string) => Promise<string>;
   stop: (run: string) => Promise<void>;
@@ -173,20 +180,10 @@ export function automationsApi(ask: Ask): AutomationsApi {
     list: async () => ((await ask('GET', BASE)) as { automations?: AutomationFacts[] }).automations ?? [],
     one: async (name) => (await ask('GET', at(name))) as AutomationView,
     runs: async (limit, name) => {
-      const r = (await ask('GET', `${BASE}/runs?limit=${limit}${name ? `&automation=${encodeURIComponent(name)}` : ''}`)) as { runs?: RunFacts[]; next_before?: number | null };
-      return { runs: r.runs ?? [], more: r.next_before != null };
+      const r = (await ask('GET', `${BASE}/runs?limit=${limit}&automation=${encodeURIComponent(name)}`)) as { runs?: RunFacts[]; next_before?: number | null; runs_hidden?: boolean };
+      return { runs: r.runs ?? [], more: r.next_before != null, hidden: !!r.runs_hidden };
     },
     run: async (id) => (await ask('GET', runAt(id))) as RunView,
-    ons: async () => ((await ask('GET', '/api/v0/ons')) as { ons?: AutomationOn[] }).ons ?? [],
-    keyEnded: async (id) => {
-      try {
-        await ask('GET', `/api/v0/keys/${encodeURIComponent(id)}`);
-        return false;
-      } catch (e) {
-        if ((e as { status?: number }).status === 404) return true;
-        throw e;
-      }
-    },
     start: async (name, inputs, key) => ((await ask('POST', `${at(name)}/runs`, { inputs, idempotency_key: key })) as { run: string }).run,
     stop: async (run) => void (await ask('POST', `${runAt(run)}/stop`)),
     remove: async (name) => void (await ask('DELETE', at(name))),
@@ -248,9 +245,10 @@ export const nameWords = (name: string): string => {
 };
 
 // What a session, or a turn, that a step started is called: "Step scan of Gap
-// scan". undefined for any other origin.
-export const stepTitle = (o?: { kind: string; automation?: string; step?: string }): string | undefined =>
-  o?.kind === 'automation' && o.automation && o.step ? `Step ${o.step} of ${nameWords(o.automation)}` : undefined;
+// scan", by the automation's title where the service gives it (a turn's origin).
+// undefined for any other origin.
+export const stepTitle = (o?: { kind: string; automation?: string; step?: string; title?: string }): string | undefined =>
+  o?.kind === 'automation' && o.automation && o.step ? `Step ${o.step} of ${o.title ?? nameWords(o.automation)}` : undefined;
 
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
@@ -300,23 +298,23 @@ export function cronWords(cron: string): string {
 
 const zoneWords = (zone?: string) => (zone ? `, ${zone.split('/').pop()!.replaceAll('_', ' ')}` : '');
 
-// What starts an automation, in words. of is its event's filter as its on has
-// it, with the inputs filled in; without it the file's own is read, where an
-// input is no name to show. undefined when nothing says.
-export function startsWords(on: Starts | null | undefined, of: AutomationOn['filter'], titleOf: (automation: string) => string, sessionOf: (id: string) => string | undefined): string | undefined {
+// What starts an automation, in words, with the inputs given as it was added
+// filled in. One not known is no name to show. undefined when nothing says.
+export function startsWords(on: Starts | null | undefined, given: Record<string, unknown>, titleOf: (automation: string) => string, sessionOf: (id: string) => string | undefined): string | undefined {
   const out: string[] = [];
   const s = on?.schedule;
   if (s?.cron) out.push(cronWords(s.cron) + zoneWords(s.timezone));
   else if (s?.every) out.push(everyWords(s.every));
   if (on?.event) {
     const f = on.event.filter;
+    const fill = (v?: string) => v?.replace(/\{inputs\.([a-z0-9_]+)\}/g, (all, name: string) => (given[name] === undefined ? all : valueText(given[name])));
     const known = (v?: string) => (v && !v.includes('{') ? v : undefined);
-    const agent = of?.agent ?? known(f?.agent);
-    const session = of?.session ?? f?.session;
-    const from = of?.automation ?? f?.origin?.automation;
+    const agent = known(fill(f?.agent));
+    const session = fill(f?.session);
+    const from = f?.origin?.automation && (known(fill(f.origin.automation)) ?? '');
     const title = session && sessionOf(session);
     out.push(
-      `When ${agent ?? (from ? 'an agent' : 'a turn')} finishes${from ? ` a step of ${titleOf(from)}` : ''}${session ? (title ? ` in “${title}”` : ' in one session') : ''}`,
+      `When ${agent ?? (f?.agent || from !== undefined ? 'an agent' : 'a turn')} finishes${from === undefined ? '' : ` a step of ${from ? titleOf(from) : 'another automation'}`}${session ? (title ? ` in “${title}”` : ' in one session') : ''}`,
     );
   }
   if (on?.call) out.push('When called');
@@ -330,7 +328,7 @@ const SKIPS: Record<string, string> = {
   circle: 'the turn that ended was work of its own',
 };
 // Why its last start was skipped, in words.
-export function skipWords(s: NonNullable<AutomationOn['skipped']>): string {
+export function skipWords(s: Skipped): string {
   const why = SKIPS[s.reason] ?? (s.error || s.reason);
   return (s.times ?? 1) > 1 ? `${why} (${s.times} times in a row)` : why;
 }
@@ -348,12 +346,12 @@ function plain(v: unknown, given: Record<string, unknown>): string {
 }
 
 // What a step does, on one line.
-export function stepWords(s: AutomationStep, given: Record<string, unknown>): string {
+export function stepWords(s: AutomationStep, given: Record<string, unknown>, titleOf: (automation: string) => string = nameWords): string {
   const w = s.with ?? {};
   const service = /^([a-z]+)\/(.+)$/.exec(s.uses);
   if (service) return `Uses ${service[2]} of ${service[1]}`;
   if (s.uses === 'ask_agent' && w.agent) return clip(`Asks ${plain(w.agent, given)}: ${plain(w.prompt ?? '', given)}`, 400);
-  if (s.uses === 'run_automation' && w.name) return `Runs ${nameWords(plain(w.name, given))}`;
+  if (s.uses === 'run_automation' && w.name) return `Runs ${titleOf(plain(w.name, given))}`;
   if (s.uses === 'call_api') return `Calls ${plain(w.method ?? '', given)} ${plain(w.path ?? '', given)}`;
   return `Uses ${s.uses}`;
 }

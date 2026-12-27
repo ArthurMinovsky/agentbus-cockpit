@@ -290,6 +290,20 @@ export function sessionTitle(row: Pick<SessionSummary, 'id'> & Partial<Pick<Sess
   return isCommand({ agent: row.agent ?? '', first_agent: row.first_agent }) ? own : (stepTitle(row.origin) ?? own);
 }
 
+// The rows with the title of the automation each step's session is of, as the turn
+// list gives it: a session's own origin has its name alone.
+export function withStepTitles(sessions: SessionSummary[], turnsOf?: (session: string) => ApiTurn[]): SessionSummary[] {
+  let any = false;
+  const out = sessions.map((s) => {
+    const o = s.origin;
+    const title = o?.kind === 'automation' && turnsOf?.(s.id).find((t) => t.origin?.run === o.run && t.origin?.title)?.origin?.title;
+    if (!title) return s;
+    any = true;
+    return { ...s, origin: { ...o, title } };
+  });
+  return any ? out : sessions;
+}
+
 export function nodeTitle(row: SessionSummary, agents?: readonly { id: string; name: string }[]): NodeTitle {
   const whole = row.title || row.id;
   if (isCommand(row)) return { what: cutShort(whole, WHAT_MAX), whole };
