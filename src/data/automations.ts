@@ -14,7 +14,7 @@ export interface Starts {
   call?: object;
 }
 
-export interface AutomationFacts {
+export interface AutomationFacts extends OwnStarts {
   name: string;
   version: number;
   title: string;
@@ -25,10 +25,23 @@ export interface AutomationFacts {
   last_run?: RunFacts;
   // The key may not read its runs.
   runs_hidden?: boolean;
-  // When its schedule is next due. Absent without one that lives, and when the
-  // key may not read it: the service does not say which.
+}
+
+// What starts one by itself, as it stands now: in the list and in one's answer.
+export interface OwnStarts {
+  // When its schedule is next due. Absent without a schedule, and once that ended.
+  // With one that lives it is absent only when the key may not read it.
   due?: string;
   skipped?: Skipped;
+  // What its file says starts it and no longer does.
+  ended_starts?: EndedStart[];
+}
+
+export interface EndedStart {
+  start: 'schedule' | 'event';
+  // key_ended, withdrawn or run_stopped. Absent when that is not known.
+  reason?: string;
+  ended?: string;
 }
 
 // The last start skipped, and why.
@@ -70,7 +83,7 @@ export interface AutomationFile {
   steps?: AutomationStep[];
 }
 
-export interface AutomationView {
+export interface AutomationView extends OwnStarts {
   id: string;
   added: string;
   package: AutomationFile;
@@ -245,7 +258,7 @@ export const nameWords = (name: string): string => {
 };
 
 // What a session, or a turn, that a step started is called: "Step scan of Gap
-// scan", by the automation's title where the service gives it (a turn's origin).
+// scan", by the automation's title where the service gives it.
 // undefined for any other origin.
 export const stepTitle = (o?: { kind: string; automation?: string; step?: string; title?: string }): string | undefined =>
   o?.kind === 'automation' && o.automation && o.step ? `Step ${o.step} of ${o.title ?? nameWords(o.automation)}` : undefined;
@@ -319,7 +332,39 @@ export function startsWords(on: Starts | null | undefined, given: Record<string,
   }
   if (on?.call) out.push('When called');
   if (!out.length) return undefined;
-  return out.map((w, i) => (i ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(', or ');
+  return out.map((w, i) => (i ? lower(w) : w)).join(', or ');
+}
+
+const lower = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
+const ENDS: Record<string, string> = {
+  key_ended: 'the key it acts with, or one above it, was removed',
+  withdrawn: 'that start was removed',
+  run_stopped: 'a run it was added in was stopped',
+};
+// Each start that has ended, with why, in words. The two that ended for one
+// reason are one. say is startsWords for this automation.
+export function endedStarts(on: Starts | null | undefined, ended: EndedStart[], say: (on: Starts) => string | undefined): { words: string; at?: string }[] {
+  const out: { starts: Starts; reason?: string; at?: string }[] = [];
+  for (const e of ended) {
+    const same = out.find((x) => x.reason === e.reason && x.at === e.ended);
+    const starts = { [e.start]: on?.[e.start] };
+    if (same) Object.assign(same.starts, starts);
+    else out.push({ starts, reason: e.reason, at: e.ended });
+  }
+  return out.map(({ starts, reason, at }) => {
+    const why = ENDS[reason ?? ''];
+    return { words: `${say(starts) ?? 'By itself'}${why ? `: ${why}` : ''}`, at };
+  });
+}
+
+// What starts it still, of what its file says.
+export const liveStarts = (on: Starts | null | undefined, ended: EndedStart[] = []): Starts =>
+  Object.fromEntries(Object.entries(on ?? {}).filter(([start]) => !ended.some((e) => e.start === start)));
+
+// On one line: what no longer starts it and why, then what still does.
+export function endedWords(on: Starts | null | undefined, ended: EndedStart[], say: (on: Starts) => string | undefined): string {
+  const live = say(liveStarts(on, ended));
+  return [...endedStarts(on, ended, say).map((e) => `No longer starts ${lower(e.words)}.`), live ? `Still starts ${lower(live)}.` : 'Nothing starts it any more.'].join(' ');
 }
 
 const SKIPS: Record<string, string> = {

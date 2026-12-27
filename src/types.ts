@@ -188,7 +188,7 @@ export interface TurnOrigin {
   automation?: string;
   run?: string;
   step?: string;
-  // The automation's title. Turns have it; a session's origin does not.
+  // The automation's title, on turns and sessions. Events do not have it.
   title?: string;
 }
 

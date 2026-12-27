@@ -30,7 +30,7 @@ export interface ApiOrigin {
   automation?: string;
   run?: string;
   step?: string;
-  // The automation's title, on GET /api/v0/turns alone.
+  // The automation's title, on turns and sessions, never in an event.
   title?: string;
 }
 

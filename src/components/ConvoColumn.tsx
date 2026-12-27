@@ -1528,8 +1528,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     () => (sessionOf ? breadcrumb({ id: session.id, title: session.title, origin: session.origin }, sessionOf) : []),
     [session.id, session.title, session.origin, sessionOf]
   );
-  // The step that opened it: its first turn's origin has the automation's title.
-  const stepOrigin = session.turnsList.find((t) => t.origin?.title && t.origin.run === session.origin?.run)?.origin ?? session.origin;
   // The session's own agent, from its row (data/sessionAgent.ts). A message
   // names the agent only while the session has none yet.
   const own = sessionAgent(session, session.turnsList).id;
@@ -1940,7 +1938,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                 {where.text}
               </span>
             )}
-            {stepTitle(stepOrigin) && <RunLink run={stepOrigin!.run}>{stepTitle(stepOrigin)}</RunLink>}
+            {stepTitle(session.origin) && <RunLink run={session.origin!.run}>{stepTitle(session.origin)}</RunLink>}
             {session.origin?.kind === 'asked' && session.origin.session && onOpenSession && crumbs.length === 0 && (
               <OpenSessionLink session={session.origin.session} onOpen={onOpenSession}>
                 Asked by another {SESSION}

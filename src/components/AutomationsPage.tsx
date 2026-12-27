@@ -3,7 +3,10 @@ import {
   AutomationFacts,
   AutomationsApi,
   AutomationView,
+  endedStarts,
+  endedWords,
   givenInputs,
+  liveStarts,
   MOST_RUNS,
   nameWords,
   RunFacts,
@@ -159,6 +162,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
           {list.map((a) => {
             const title = a.title;
             const last = a.last_run;
+            const ended = a.ended_starts?.length ? endedWords(a.on, a.ended_starts, (on) => startsOf(on, {})) : undefined;
             const working = last && turnAtWork(last.state) ? last.id : undefined;
             return (
               <Row
@@ -168,10 +172,11 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
                 name={title}
                 on={!!at && nameAt === a.name}
                 onSelect={() => setHash(nameAt === a.name ? '' : `#${a.name}`)}
-                status={last && runStatus(last)}
-                line={startsOf(a.on, {})}
+                className={ended && 'auto-ended'}
+                status={ended ? <Status state="needs" reason={ended} /> : last && runStatus(last)}
+                line={ended ?? startsOf(a.on, {})}
                 data={[
-                  a.due ? formatWhen(a.due) : a.on?.schedule && <Unknown why={noTime(a.on)} />,
+                  a.due ? formatWhen(a.due) : liveStarts(a.on, a.ended_starts).schedule && <Unknown why={DUE_HIDDEN} />,
                   last ? `${stateWordOf(last.state)}, ${formatWhen(last.started)}` : a.runs_hidden && <Unknown why={RUNS_HIDDEN} />,
                 ]}
                 actions={
@@ -196,7 +201,6 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
   );
 
   const close = () => setHash('');
-  const facts = list.find((a) => a.name === (drawn?.name ?? ''));
   let side: React.ReactNode;
   if (at && value !== null) {
     if ((slow || pick.error) && waits) {
@@ -209,7 +213,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
       side = (
         <InfoPanel key={drawn.at} title={drawn.name ? drawn.view?.package.title ?? titleOfName(drawn.name) : 'Run'} onClose={close}>
           {!drawn.view && !drawn.error && <Notice kind="warn">It is not here now: it was removed, or your key may not read it.</Notice>}
-          {drawn.view && <About of={drawn.view} listed={facts ?? (error ? 'failed' : value ? 'absent' : 'reading')} startsOf={startsOf} />}
+          {drawn.view && <About of={drawn.view} startsOf={startsOf} />}
           {(drawn.runs || drawn.run) && api && (
             <InfoPart title="Runs">
               <Runs
@@ -315,40 +319,42 @@ function useStop(api: AutomationsApi | null, onDone: () => void) {
 // The words where a time or a state could be, and why it is not there.
 const Unknown: React.FC<{ why: string }> = ({ why }) => <span title={why}>Not known</span>;
 const RUNS_HIDDEN = 'Your key may not read its runs.';
-// The service gives no time for a schedule that has ended nor for one the key may
-// not read, and does not say which. A call needs neither.
-const noTime = (on: AutomationFacts['on']) => `Not scheduled now, or your key may not read when.${on?.call ? ' A call still starts it.' : ''}`;
+const DUE_HIDDEN = 'Your key may not read when.';
 
 // What it is, when it starts and with which key.
-// listed is its row of the list, which alone says when it is due and what it
-// skipped, or why there is none here.
 const About: React.FC<{
   of: AutomationView;
-  listed: AutomationFacts | 'reading' | 'failed' | 'absent';
   startsOf: (on: AutomationFacts['on'], given: Record<string, unknown>) => string | undefined;
-}> = ({ of: v, listed, startsOf }) => {
-  const on = v.package.on;
-  const row = typeof listed === 'string' ? undefined : listed;
-  const next = {
-    reading: undefined,
-    failed: 'Not known: the list of automations could not be read.',
-    absent: 'Not known: it is not in the list your key may read.',
-  };
-  const own = !!(on?.schedule || on?.event);
+}> = ({ of: v, startsOf }) => {
+  const say = (of: AutomationFacts['on']) => startsOf(of, givenInputs(v));
+  const ended = v.ended_starts ?? [];
+  const on = liveStarts(v.package.on, ended);
+  const own = !!(on.schedule || on.event);
   return (
     <>
       {v.package.description && <LongText text={v.package.description} />}
       <Facts
         of={[
-          ['Starts', startsOf(on, givenInputs(v))],
-          ['Next start', on?.schedule && (typeof listed === 'string' ? next[listed] : formatWhen(listed.due) || noTime(on))],
-          ['Last skipped', row?.skipped && <KeyLinks text={[formatWhen(row.skipped.due), skipWords(row.skipped)].filter(Boolean).join(': ')} />],
+          ['Starts', say(on) ?? (ended.length > 0 && 'Nothing starts it any more')],
+          [
+            'No longer',
+            ended.length > 0 && (
+              <>
+                {endedStarts(v.package.on, ended, say).map((e) => (
+                  <div key={e.words}>{[e.words, formatWhen(e.at)].filter(Boolean).join(', ')}</div>
+                ))}
+                To bring it back, remove the automation and add it again.
+              </>
+            ),
+          ],
+          ['Next start', on.schedule && (formatWhen(v.due) || `Not known: ${DUE_HIDDEN.charAt(0).toLowerCase()}${DUE_HIDDEN.slice(1)}`)],
+          ['Last skipped', v.skipped && <KeyLinks text={[formatWhen(v.skipped.due), skipWords(v.skipped)].filter(Boolean).join(': ')} />],
           [
             'Acts with',
-            <>
+            (own || on.call) && <>
               {own && (v.key ? <KeyLink id={v.key} /> : 'A key of its own')}
-              {own && on?.call && '. When called: '}
-              {on?.call && (own ? 'the key of who calls it' : 'The key of who calls it')}
+              {own && on.call && '. When called: '}
+              {on.call && (own ? 'the key of who calls it' : 'The key of who calls it')}
             </>,
           ],
           ['Version', `v${v.package.version}`],

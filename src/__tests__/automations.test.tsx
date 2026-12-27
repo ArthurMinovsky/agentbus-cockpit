@@ -6,7 +6,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit } from '../Cockpit';
-import { cronWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
+import { cronWords, endedWords, hasAutomations, inputsOfFile, inputValues, skipWords, startsWords, stepWords, waitWords } from '../data/automations';
 import { SETTLE_MS } from '../data/listEvents';
 import { formatWhen } from '../utils/format';
 import { click, flush, flushTurns, render, unmountAll } from './helpers';
@@ -78,11 +78,11 @@ function service() {
   const s = {
     openapi: OPENAPI as unknown,
     files: { after_writer: watch(), gap_scan: gapScan() } as Record<string, ReturnType<typeof gapScan> | ReturnType<typeof watch>>,
-    // What the list says of each besides its file.
+    // What starts each now, in the list and in its own answer.
     says: {
       gap_scan: { due: DUE, skipped: { due: '2026-12-26T06:00:00Z', reason: 'overlap', times: 2 } },
       after_writer: {},
-    } as Record<string, { due?: string; skipped?: object }>,
+    } as Record<string, { due?: string; skipped?: object; ended_starts?: object[] }>,
     runsHidden: false,
     runs: [
       { id: R2, automation: 'gap_scan', version: 1, state: 'failed', error: 'step scan failed: the agent Scout was removed', failed_step: 'scan', trigger: 'schedule', started: '2026-12-27T06:00:00Z', ended: '2026-12-27T06:00:12Z' },
@@ -94,7 +94,6 @@ function service() {
     } as Record<string, { steps: object[]; [k: string]: unknown }>,
     packages: [] as object[],
     plan: null as null | object,
-    unlisted: '',
     log: [] as { method: string; path: string; body?: Record<string, unknown> }[],
     fail: {} as Record<string, [number, object]>,
     hold: {} as Record<string, Promise<void>>,
@@ -124,7 +123,7 @@ function service() {
     if (path === '/keys/me') return json(200, { id: KEY, name: 'me', policy: {} });
     if (path === '/keys') return json(200, { keys: [{ id: KEY, name: 'automation gap_scan', policy: { allow: [{ action: 'startTurn', on: 'Agent::"Scout"' }] } }] });
     if (path === '/automations' && method === 'GET')
-      return json(200, { automations: Object.values(s.files).filter((p) => p.package !== s.unlisted).map((p) => ({ name: p.package, version: p.version, title: p.title, summary: p.description.split('\n')[0], on: p.on, added: '2026-12-25T07:00:00Z', ...s.says[p.package], ...(s.runsHidden ? { runs_hidden: true } : { last_run: s.runs.find((r) => r.automation === p.package) }) })) });
+      return json(200, { automations: Object.values(s.files).map((p) => ({ name: p.package, version: p.version, title: p.title, summary: p.description.split('\n')[0], on: p.on, added: '2026-12-25T07:00:00Z', ...s.says[p.package], ...(s.runsHidden ? { runs_hidden: true } : { last_run: s.runs.find((r) => r.automation === p.package) }) })) });
     if (path === '/automations' && body?.dry_run) return json(200, s.plan ?? { valid: true });
     if (path === '/automations') {
       s.files.gap_scan = gapScan();
@@ -158,7 +157,7 @@ function service() {
         s.views[R3] = { trigger: 'call', steps: [step('scan', 'working', { session: 's_scan' }), step('file', 'waiting')] };
         return json(202, { run: R3 });
       }
-      return json(200, { id: `am_${one[1]}`, digest: 'd', added: '2026-12-25T07:00:00Z', package: p, ...(one[1] === 'gap_scan' ? { with: { session: 's_caller' } } : {}), key: KEY });
+      return json(200, { id: `am_${one[1]}`, digest: 'd', added: '2026-12-25T07:00:00Z', package: p, ...(one[1] === 'gap_scan' ? { with: { session: 's_caller' } } : {}), key: KEY, ...s.says[one[1]] });
     }
     return json(404, { error: `no such API path: ${path}` });
   });
@@ -256,27 +255,47 @@ describe('what is set up, and when each starts next', () => {
     expect(file.querySelector('pre')!.textContent).toContain('package: gap_scan');
   });
 
-  it('says apart a time it was not given, and a list that did not say', async () => {
-    const next = async (set: (s: ReturnType<typeof service>) => void, name = 'gap_scan') => {
-      const s = service();
-      set(s);
-      const c = await open(`/automations#${name}`);
-      expect(pane(c)!.querySelector('[aria-label="Steps"]')).not.toBeNull();
-      const out = [fact(pane(c), 'Next start')?.textContent, row(c, name) && cells(row(c, name))[0]];
-      unmountAll();
-      return out;
-    };
-    const NO_TIME = 'Not scheduled now, or your key may not read when.';
-    expect(await next(() => {})).toEqual([formatWhen(DUE), formatWhen(DUE)]);
-    // What still starts it is said too: a call needs no schedule.
-    expect(await next((s) => void (s.says.gap_scan = {}))).toEqual([`${NO_TIME} A call still starts it.`, 'Not known']);
-    expect(await next((s) => Object.assign(s, { says: {}, files: { gap_scan: { ...gapScan(), on: { schedule: { every: '1d' } } } } }))).toEqual([NO_TIME, 'Not known']);
-    // An event has no time, so nothing is said to have ended.
-    expect(await next(() => {}, 'after_writer')).toEqual([undefined, '—']);
-    expect(await next((s) => void (s.files.after_writer.on = { event: { event: 'turn.completed' }, call: {} }), 'after_writer')).toEqual([undefined, '—']);
-    expect(await next((s) => void (s.fail['GET /automations'] = [500, { error: 'the store failed' }]))).toEqual(['Not known: the list of automations could not be read.', null]);
-    expect(await next((s) => void (s.unlisted = 'gap_scan'))).toEqual(['Not known: it is not in the list your key may read.', null]);
-    expect(await next((s) => void (s.hold['GET /automations'] = new Promise(() => {})))).toEqual([undefined, null]);
+  it('says of a schedule with no time that this key may not read when, and nothing else', async () => {
+    const s = service();
+    s.says = {};
+    const c = await open('/automations#gap_scan');
+    expect(cells(row(c))[0]).toBe('Not known');
+    expect(row(c).querySelector('[title="Your key may not read when."]')).not.toBeNull();
+    expect(fact(pane(c), 'Next start')!.textContent).toBe('Not known: your key may not read when.');
+    expect(fact(pane(c), 'No longer')).toBeUndefined();
+    // An event has no time to know.
+    await pick(c, 'after_writer');
+    expect(cells(row(c, 'after_writer'))[0]).toBe('—');
+    expect(fact(pane(c), 'Next start')).toBeUndefined();
+  });
+
+  it('says what no longer starts one, why, and what still does, in the list and in the pane', async () => {
+    const at = '2026-12-26T10:00:00Z';
+    const s = service();
+    const c = await open();
+    expect(mark(row(c, 'after_writer'))).toBeNull();
+    s.says = { gap_scan: { ended_starts: [{ start: 'schedule', reason: 'key_ended', ended: at }] }, after_writer: { ended_starts: [{ start: 'event', reason: 'withdrawn', ended: at }] } };
+    await s.send('on.removed', { on: { automation: 'gap_scan', reason: 'key_ended' } });
+    await heard();
+    const KEY_ENDED = 'the key it acts with, or one above it, was removed';
+    const line = (name: string) => row(c, name).querySelector('.row-line')!.textContent;
+    expect(line('gap_scan')).toBe(`No longer starts every day at 07:00, Belgrade: ${KEY_ENDED}. Still starts when called.`);
+    expect(line('after_writer')).toBe('No longer starts when Writer finishes: that start was removed. Nothing starts it any more.');
+    for (const name of ['gap_scan', 'after_writer']) {
+      expect(mark(row(c, name))!.getAttribute('data-state')).toBe('needs');
+      expect(mark(row(c, name))!.getAttribute('aria-label')).toBe(line(name));
+      expect(cells(row(c, name))[0]).toBe('—');
+    }
+    // How its last run went stays in its column.
+    expect(cells(row(c))[1]).toContain('failed');
+    await pick(c);
+    expect(fact(pane(c), 'Starts')!.textContent).toBe('When called');
+    expect(fact(pane(c), 'No longer')!.textContent).toBe(`Every day at 07:00, Belgrade: ${KEY_ENDED}, ${formatWhen(at)}To bring it back, remove the automation and add it again.`);
+    expect(fact(pane(c), 'Next start')).toBeUndefined();
+    expect(fact(pane(c), 'Acts with')!.textContent).toBe('The key of who calls it');
+    await pick(c, 'after_writer');
+    expect(fact(pane(c), 'Starts')!.textContent).toBe('Nothing starts it any more');
+    expect(fact(pane(c), 'Acts with')).toBeUndefined();
   });
 
   it('says the last skip, with the key it names as a link', async () => {
@@ -653,7 +672,8 @@ describe('a key that may not read', () => {
     s.fail['GET /automations'] = [status, { error: POLICY }];
     const c = await open(`/automations#${R2}`);
     expect(run(c, R2).querySelector('[data-step="scan"]')).not.toBeNull();
-    expect(fact(pane(c), 'Next start')!.textContent).toBe('Not known: the list of automations could not be read.');
+    expect(fact(pane(c), 'Next start')!.textContent).toBe(formatWhen(DUE));
+    expect(fact(pane(c), 'Last skipped')!.textContent).toContain('its run before had not ended');
     expect(c.querySelector('.pg-main .form-error')!.textContent).toContain(POLICY);
     unmountAll();
     expect(pane(await open('/automations#gap_scan'))!.getAttribute('aria-label')).toBe('Daily gap scan');
@@ -840,7 +860,7 @@ describe('a session a step opened', () => {
     expect(page.querySelector('#convo .colhead a.origin-link')?.getAttribute('href')).toBe(`/automations#${R1}`);
   });
 
-  it('is on the map, by its step, with the automation’s title once a turn gives it', async () => {
+  it('is on the map, by its step, with the automation’s title', async () => {
     const s = setUp();
     const titles = async () => {
       const c = await open('/map');
@@ -849,17 +869,18 @@ describe('a session a step opened', () => {
       return out;
     };
     expect(await titles()).toEqual(['Step scan of Gap scan', 'Planning']);
-    Object.assign(s.turns[0], { origin: { ...(s.turns[0] as { origin: object }).origin, title: 'Daily gap scan' } });
+    Object.assign(s.sessions[0], { origin: { ...(s.sessions[0] as { origin: object }).origin, title: 'Daily gap scan' } });
     expect(await titles()).toEqual(['Step scan of Daily gap scan', 'Planning']);
   });
 
   it('has that title in its header and over its message, and a result has it too', async () => {
     const s = setUp();
     const origin = { ...(s.turns[0] as { origin: object }).origin, title: 'Daily gap scan' };
-    Object.assign(s.turns[0], { origin });
+    // The header takes it from the session, the message from its turn.
+    Object.assign(s.sessions[0], { origin });
     const page = await open(`/automations#${R1}`);
     await press(run(page, R1).querySelector('[data-session-link="s_scan"]'));
-    expect([...page.querySelectorAll('#convo a.origin-link')].map((a) => a.textContent)).toEqual(['Step scan of Daily gap scan', 'Step scan of Daily gap scan']);
+    expect([...page.querySelectorAll('#convo a.origin-link')].map((a) => a.textContent)).toEqual(['Step scan of Daily gap scan', 'Step scan of Gap scan']);
     unmountAll();
     s.turns = [{ ...s.turns[0], id: 't_9', session: 's_caller', origin: { kind: 'result', automation: 'gap_scan', run: R1, title: 'Daily gap scan' } }];
     const other = await open('/');
@@ -885,6 +906,14 @@ describe('the words', () => {
     expect(say({ event: { event: 'turn.completed', filter: { session: 's2' } } })).toBe('When a turn finishes in one session');
     expect(say({ event: { event: 'turn.completed', filter: { origin: { automation: 'scan' } } } })).toBe('When an agent finishes a step of SCAN');
     expect(say(null)).toBeUndefined();
+  });
+  it('what no longer starts one', () => {
+    const on = { schedule: { every: '1d' }, event: { event: 'turn.completed', filter: { agent: 'Writer' } }, call: {} };
+    const say = (ended: Parameters<typeof endedWords>[1], of: Parameters<typeof endedWords>[0] = on) => endedWords(of, ended, (x) => startsWords(x, {}, (n) => n, () => undefined));
+    const both = [{ start: 'schedule', reason: 'run_stopped' }, { start: 'event', reason: 'run_stopped' }] as const;
+    expect(say([...both])).toBe('No longer starts every day, or when Writer finishes: a run it was added in was stopped. Still starts when called.');
+    expect(say([both[0]])).toBe('No longer starts every day: a run it was added in was stopped. Still starts when Writer finishes, or when called.');
+    expect(say([{ start: 'schedule' }, { start: 'event', reason: 'withdrawn' }], { schedule: on.schedule, event: on.event })).toBe('No longer starts every day. No longer starts when Writer finishes: that start was removed. Nothing starts it any more.');
   });
   it('why a start was skipped, and what a step does and waits for', () => {
     expect(skipWords({ reason: 'missed', times: 1 })).toBe('AgentBus was away when it was due');
