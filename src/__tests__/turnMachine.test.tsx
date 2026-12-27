@@ -79,7 +79,7 @@ describe('the turn’s details', () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ store: 's', seq: 1, turns: [turn('t_1', 's1', { machine: id })], next_before: null })));
     const [t] = (await new LiveDataSource({ baseUrl: BASE, token: 't' }).getTurns('s1')).turns as Turn[];
     const r = await render(<RightPanel turn={t} totalTurns={1} machineName={(m) => machineName(m, TWO)} />);
-    return [...r.container.querySelectorAll('#d-head .strip > div')].map((d) => [d.querySelector('span')!.textContent, d.querySelector('b')!.textContent]);
+    return [...r.container.querySelectorAll('#d-head .strip div:has(> span)')].map((d) => [d.querySelector('span')!.textContent, d.querySelector('b')!.textContent]);
   };
 
   it('say the machine after the folder', async () => {

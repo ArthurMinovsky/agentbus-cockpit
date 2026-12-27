@@ -340,17 +340,22 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
               <CopyButton text={turn.id} />
             </b>
           </div>
-          {/* The folder the turn ran in, cut with an ellipsis; the full path is its tooltip. */}
-          {folder && (
-            <div className="fold">
-              <span>Folder</span>
-              <b title={folder}>{folder}</b>
-            </div>
-          )}
-          {machine && (
-            <div className="mach">
-              <span>Machine</span>
-              <b title={machine}>{machine}</b>
+          {/* The folder the turn ran in, cut with an ellipsis; the full path is its tooltip.
+              Its machine stays beside it. */}
+          {(folder || machine) && (
+            <div className="places">
+              {folder && (
+                <div className="fold">
+                  <span>Folder</span>
+                  <b title={folder}>{folder}</b>
+                </div>
+              )}
+              {machine && (
+                <div className="mach">
+                  <span>Machine</span>
+                  <b title={machine}>{machine}</b>
+                </div>
+              )}
             </div>
           )}
         </div>

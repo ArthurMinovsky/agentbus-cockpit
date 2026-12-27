@@ -497,13 +497,15 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .tab-sum .sep { margin: 0; white-space: pre; }
 
 /* The turn strip ends with the folder, cut with an ellipsis; the full path is its tooltip. */
-.strip > .fold { flex: 1; min-width: 0; }
-.strip > .mach { max-width: 100%; }
-/* With the machine the line may be too long for the panel: it then wraps, and
-   the folder keeps some room. */
-.strip:has(> .mach) { flex-wrap: wrap; row-gap: 0.5rem; }
-.strip:has(> .mach) > .fold { flex: 1 1 8rem; }
-.strip > .fold b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip > .places { flex: 1; min-width: 0; flex-direction: row; gap: 1.5rem; }
+.places > div { display: flex; flex-direction: column; gap: 1px; }
+.places > .fold { min-width: 0; }
+.places > .mach { min-width: 4rem; }
+/* With the machine the line may be too long for the panel: the folder and the
+   machine then go to a second line together. */
+.strip:has(.mach) { flex-wrap: wrap; row-gap: 0.5rem; }
+.strip:has(.mach) > .places { flex: 1 1 auto; }
+.places > .fold b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Every turn tab opens with one summary line in one style. */
 .tab-sum { font-size: var(--fs-s); color: var(--ink2); margin: 0 0 0.7rem; }
@@ -533,13 +535,14 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 /* Labels are the strip's direct spans only; anything inside a value (a lower-bound
    cost's tooltip span, "failed", a status, an id) takes the value's style. */
 .strip span { font-size: inherit; color: inherit; }
-.strip > div > span { font-size: var(--fs-xs); font-weight: 400; color: var(--ink3); line-height: 1.2; }
-.strip > div > b { font-family: var(--sans); font-size: var(--fs-m); font-weight: 600; color: var(--ink); line-height: 1.25rem; min-height: 1.25rem; letter-spacing: 0; white-space: nowrap; }
-.strip > div > b *:not(.copy):not(.copy *) { font-family: inherit; font-size: inherit; font-weight: inherit; color: inherit; letter-spacing: inherit; }
-.strip > .mach > b { white-space: normal; overflow-wrap: anywhere; }
+:is(.strip, .places) > div > span { font-size: var(--fs-xs); font-weight: 400; color: var(--ink3); line-height: 1.2; }
+:is(.strip, .places) > div > b { font-family: var(--sans); font-size: var(--fs-m); font-weight: 600; color: var(--ink); line-height: 1.25rem; min-height: 1.25rem; letter-spacing: 0; white-space: nowrap; }
+:is(.strip, .places) > div > b *:not(.copy):not(.copy *) { font-family: inherit; font-size: inherit; font-weight: inherit; color: inherit; letter-spacing: inherit; }
+/* Whole, on more lines when it is very long. */
+.places > .mach > b { white-space: normal; overflow-wrap: anywhere; }
 /* A failure keeps its red: as specific as the rule above, and later. */
-.strip > div > b .bad:not(.copy):not(.copy *) { color: var(--bad); }
-.strip > div > b .copy { width: 1.1rem; height: 1.1rem; }
+:is(.strip, .places) > div > b .bad:not(.copy):not(.copy *) { color: var(--bad); }
+:is(.strip, .places) > div > b .copy { width: 1.1rem; height: 1.1rem; }
 
 /* ---------- buttons in the mockup's colours (base.css and app.css of mockup v3) ---------- */
 

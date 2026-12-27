@@ -62,6 +62,7 @@ import {
   CockpitEvent,
   DataSource,
   EventSelection,
+  Harness,
   Level,
   RunRequest,
   SessionSetup,
@@ -1403,7 +1404,16 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const loadTurn = useCallback((sessionId: string, turnId: string) => dataSource.getTurn(sessionId, turnId), [dataSource]);
   const canStart = !!(dataSource.createWorkspace && dataSource.startInWorkspace && dataSource.listAgents);
   // The harnesses the service finds: the agent form reads them.
-  const loadHarnesses = useCallback(() => dataSource.getHarnesses!(), [dataSource]);
+  // Kept as last read, so New session opens whole; read once before it is asked for.
+  const [harnessList, setHarnessList] = useState<Harness[] | undefined>(undefined);
+  const loadHarnesses = useCallback(async () => {
+    const list = await dataSource.getHarnesses!();
+    setHarnessList(list);
+    return list;
+  }, [dataSource]);
+  useEffect(() => {
+    if (canStart && dataSource.getHarnesses && page === 'cockpit' && !harnessList) loadHarnesses().catch(() => undefined);
+  }, [canStart, dataSource, page, harnessList, loadHarnesses]);
   const loadModels = useCallback(
     (h: string, a: string, refresh?: boolean) => dataSource.getModels!(h, a, refresh),
     [dataSource],
@@ -2837,6 +2847,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         <NewSessionDialog
           loadAgents={loadSaved}
           loadHarnesses={dataSource.getHarnesses ? loadHarnesses : undefined}
+          savedAgents={savedAgents}
+          harnessList={harnessList}
           onStart={startRun}
           folders={foldersRead.list ?? (foldersReading ? null : NO_FOLDERS)}
           foldersReading={foldersReading}
