@@ -356,6 +356,17 @@ describe('whether the last run worked', () => {
     expect(window.location.pathname).toBe('/');
   });
 
+  it('says which step started a run, and opens the run that step is of', async () => {
+    const s = service();
+    s.views[R1] = { ...s.views[R1], trigger: 'step', session: undefined, origin: { kind: 'automation', automation: 'upper', run: R2, step: 'below' } };
+    const c = await open();
+    await pick(c);
+    await openRun(c, R1);
+    const by = fact(run(c, R1), 'Started by')!;
+    expect(by.textContent).toBe('Step below of another run');
+    expect(by.querySelector('a, button')).not.toBeNull();
+  });
+
   it('says in full why a run ended when no step failed', async () => {
     const s = service();
     const why = 'its outputs could not be filled in: the step scan has no such field';

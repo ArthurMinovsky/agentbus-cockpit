@@ -7,6 +7,7 @@
 import { clip } from '../utils/format';
 import type { KeyPolicy } from './apiKeys';
 import type { Ask } from './integrations';
+import type { ApiOrigin } from './turns';
 
 export interface Starts {
   schedule?: { every?: string; cron?: string; timezone?: string };
@@ -121,7 +122,8 @@ export interface RunView extends RunFacts {
   session?: string;
   due?: string;
   event?: { session?: string; agent?: string };
-  caller?: { run: string; step: string };
+  // The step that started it, for a run of the trigger step.
+  origin?: ApiOrigin;
   steps: RunStep[];
   outputs?: Record<string, unknown>;
 }

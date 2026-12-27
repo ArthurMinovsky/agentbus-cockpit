@@ -555,7 +555,7 @@ const OpenedRun: React.FC<Sessions & { facts: RunFacts; first?: RunView; api: Au
 const StartedBy: React.FC<Sessions & { of: RunView }> = ({ of: r, ...sessions }) => {
   const words = TRIGGERS[r.trigger] ?? r.trigger;
   if (r.trigger === 'schedule') return `${words}${r.due ? `, due ${formatWhen(r.due)}` : ''}`;
-  if (r.trigger === 'step') return <RunLink run={r.caller?.run}>{r.caller ? `Step ${r.caller.step} of another run` : words}</RunLink>;
+  if (r.trigger === 'step') return <RunLink run={r.origin?.run}>{r.origin ? `Step ${r.origin.step} of another run` : words}</RunLink>;
   const session = r.trigger === 'event' ? r.event?.session : r.trigger === 'call' ? r.session : undefined;
   return (
     <>
