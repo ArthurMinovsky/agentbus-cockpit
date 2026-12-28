@@ -189,18 +189,17 @@ describe('New agent from a package', () => {
     await flush();
     expect(inputValue('name')).toBe('Test lead');
     expect(inputValue('description')).toContain('Leads a test team.');
-    expect(picked('mode')).toBe('direct');
     expect(picked('harness')).toBe('claude');
   });
 
-  it('Create sends from and the inputs only, when nothing was changed', async () => {
+  it('Create sends from, the inputs and the mode only, when nothing was changed', async () => {
     const { src, calls } = live('ok');
     await dialog(src);
     await choose(document, 'from', 'package:test_lead');
     await flush();
     await submit();
     expect(posts(calls)).toHaveLength(1);
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, mode: 'direct', home: 'person' });
   });
 
   it('overrides a package input default when a harness switch clears the model', async () => {
@@ -214,7 +213,7 @@ describe('New agent from a package', () => {
     await click(document.querySelector('.agent-form [data-harness="codex"]'));
     expect(inputValue('model')).toBe('');
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, model: '', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, model: '', mode: 'direct', home: 'person' });
   });
 
   it('a field the person changes is sent over the package’s; an input goes in with', async () => {
@@ -227,10 +226,9 @@ describe('New agent from a package', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Lead two');
       name.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await act(async () => (document.querySelector('.agent-form [data-mode="copy"]') as HTMLElement).click());
     await act(async () => (document.querySelector('.agent-form [data-harness="codex"]') as HTMLElement).click());
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, name: 'Lead two', mode: 'copy', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, name: 'Lead two', mode: 'direct', home: 'person' });
   });
 
   it('a multi-line role, edited by the person, is sent with its line breaks', async () => {
@@ -247,7 +245,7 @@ describe('New agent from a package', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, description: role, home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, description: role, mode: 'direct', home: 'person' });
   });
 
   it('the description is held to 16384 bytes, not characters, and says what is left only when it is close', async () => {
@@ -285,7 +283,7 @@ describe('New agent from a package', () => {
     await flush();
     expect(picked('home')).toBe('agent');
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, home: 'agent' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, mode: 'direct', home: 'agent' });
   });
 
   it('back to a harness sends no from', async () => {
@@ -355,7 +353,7 @@ describe('New agent from a package', () => {
     expect(inputValue('name')).toBe('Test reviewer');
     await submit();
     expect(createAgent).toHaveBeenCalledTimes(1);
-    expect(createAgent).toHaveBeenCalledWith({ from: { package: 'test_reviewer' }, with: { harness: 'claude' }, home: 'person' });
+    expect(createAgent).toHaveBeenCalledWith({ from: { package: 'test_reviewer' }, with: { harness: 'claude' }, mode: 'direct', home: 'person' });
   });
 
   it('picking a harness while a package read is in flight re-enables Create and drops the late reply', async () => {

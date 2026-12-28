@@ -10,7 +10,7 @@ import { KeyLinks, Notice, OpenKey } from '../components/Notice';
 import { ApiKey } from '../data/apiKeys';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { modeOf, SavedAgent, SecretStatus } from '../types';
-import { click as press, flushTurns, render, unmountAll } from './helpers';
+import { choose, click as press, flushTurns, render, unmountAll } from './helpers';
 
 const BASE = 'http://cockpit.test';
 const ROOT: ApiKey = { id: 'key_00000000000000aa', name: 'first key', policy: {}, version: 1, inherits: [] };
@@ -108,10 +108,12 @@ afterEach(() => {
 
 describe("what a save did to an agent's key", () => {
   it('a new Copy agent is sent with no policy, and the lines its key got are shown, with a link to it', async () => {
-    const s = service();
+    const pkg = { kind: 'agent', package: 'worker', title: 'Worker', version: 1, spec: { name: 'Worker', harness: 'claude', access: 'subscription', mode: 'copy' } };
+    const s = service((call) => (call === 'GET /packages' ? json({ packages: [pkg] }) : call === 'GET /packages/agent/worker' ? json(pkg) : undefined));
     const c = await open('/agents');
     await click(c.querySelector('.add-agent'));
-    await click(c.querySelector('[data-mode="copy"]'));
+    await choose(c, 'from', 'package:worker');
+    await flushTurns();
     await submit(c);
     const body = sent(s, 'POST /agents')[0].body!;
     expect(body.mode).toBe('copy');
@@ -131,19 +133,11 @@ describe("what a save did to an agent's key", () => {
     expect(c.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("an edit of the mode shows the service's warnings", async () => {
-    const words = 'mode: the agent works in a copy now, so its key forbids permissions and applyWorkspace from its next turn';
-    let key = OWN;
-    service((call, body) => {
-      if (call === 'GET /keys') return json({ keys: [ROOT, CI, key] });
-      if (call !== 'PUT /agents/a_b') return undefined;
-      // The service adds Copy's lines as it saves the mode.
-      key = { ...OWN, version: 2, policy: COPY_LINES };
-      return json({ ...BUILDER, ...body, warnings: [words] });
-    });
+  it("an edit shows the service's warnings", async () => {
+    const words = 'box: its key does not allow none, so its turns will end failed';
+    service((call, body) => (call === 'PUT /agents/a_b' ? json({ ...BUILDER, ...body, warnings: [words] }) : undefined));
     const c = await open('/agents');
     await click(c.querySelector('[data-agent="a_b"] .act-edit'));
-    await click(c.querySelector('[data-mode="copy"]'));
     await submit(c);
     expect(c.querySelector('.agent-saved .form-warn')!.textContent).toBe(words);
     await click(c.querySelector('.saved-done'));
@@ -186,10 +180,10 @@ describe('running with no box', () => {
   });
 
   it('is not offered in a copy, where the box stays', async () => {
-    service();
+    service().agents = [{ ...BUILDER, mode: 'copy' }];
     const c = await open('/agents');
-    await click(c.querySelector('.add-agent'));
-    await click(c.querySelector('[data-mode="copy"]'));
+    await click(c.querySelector('[data-agent="a_b"] .act-edit'));
+    expect(c.querySelector('.ad-setup')).not.toBeNull();
     expect(box(c)).toBeNull();
   });
 });

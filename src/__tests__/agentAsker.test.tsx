@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // An agent the upgrade to 0.7.6 made: no mode (it works in its workspace's) and
-// box asker (it runs in the box when whoever asks it does). The form and the line
-// say both in words, and a save sends only what the person changed of them.
+// box asker (it runs in the box when whoever asks it does). The
+// line says both in words, the form asks for the box alone, and a save never sends
+// the mode.
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentsColumn, AgentsPage } from '../components/AgentsColumn';
@@ -15,11 +16,11 @@ const ROOT: ApiKey = { id: 'key_00000000000000aa', name: 'first key', policy: {}
 const ID = 'key_00000000000000dd';
 const UPGRADED = { id: 'codex', name: 'codex (general)', harness: 'codex', access: 'subscription', mode: '', box: 'asker', key_id: ID } as SavedAgent;
 const COPY = [{ action: 'permissions' }, { action: 'applyWorkspace' }];
+const MODES = ['', 'direct', 'copy'] as const;
 
 afterEach(() => unmountAll());
 
-// The form on one agent, with a service that keeps what a PUT leaves out and
-// adds Copy's lines to the key of an agent that goes to Copy.
+// The form on one agent, with a service that keeps what a PUT leaves out.
 async function form(edit: Partial<SavedAgent> = {}, policy: KeyPolicy | undefined = {}, failKey = 0, failAgent = 0, unlisted = false) {
   const at = { agent: { ...UPGRADED, ...edit } as SavedAgent, key: { id: ID, name: 'codex', policy, version: 1, made_by: ROOT.id, inherits: [ROOT.id] } as ApiKey, puts: [] as AgentFields[], lines: [] as KeyPolicy[], closed: false };
   const keys = {
@@ -39,9 +40,7 @@ async function form(edit: Partial<SavedAgent> = {}, policy: KeyPolicy | undefine
   const update = async (_id: string, f: AgentFields) => {
     if (failAgent-- > 0) throw new Error('that name is taken');
     at.puts.push(f);
-    const was = at.agent;
-    at.agent = { ...was, ...f } as SavedAgent;
-    if (was.mode !== 'copy' && at.agent.mode === 'copy') at.key = { ...at.key, policy: { forbid: [...(at.key.policy!.forbid ?? []), ...COPY] }, version: at.key.version! + 1 };
+    at.agent = { ...at.agent, ...f } as SavedAgent;
     return at.agent;
   };
   await render(
@@ -86,22 +85,21 @@ describe('an edit of the description alone', () => {
 });
 
 describe('the form', () => {
-  it('says both in words, as a choice each, only for an agent that has them', async () => {
-    await form();
-    expect([picked('Mode'), picked('Box')]).toEqual(['Follows the workspace', 'As whoever asks it']);
-    expect(choices('Mode')).toEqual(['Follows the workspace', 'Direct', 'Copy']);
+  it.each(MODES)('says the box in words, as a choice, only for an agent whose box is its asker\'s, and no mode: "%s"', async (mode) => {
+    await form({ mode });
+    expect(q('[aria-label="Mode"]')).toBeNull();
+    expect(picked('Box')).toBe('As whoever asks it');
     expect(choices('Box')).toEqual(['As whoever asks it', 'On', 'Off']);
     expect(q('.box-warn')).toBeNull();
     unmountAll();
     await form({ mode: 'direct', box: undefined });
-    expect(choices('Mode')).toEqual(['Direct', 'Copy']);
     expect(q('[aria-label="Box"]')).toBeNull();
     expect(q('[name="box"]')!.getAttribute('aria-checked')).toBe('true');
   });
 
   it('a change put back is none', async () => {
     const at = await form({}, { forbid: [{ action: 'permissions', except: ['box'] }] });
-    for (const sel of ['[data-mode="copy"]', '[data-box="none"]', '[data-mode=""]', '[data-box=""]', '[data-box="asker"]']) await click(q(sel));
+    for (const sel of ['[data-box="none"]', '[data-box=""]', '[data-box="asker"]']) await click(q(sel));
     await save();
     expect(at.puts[0]).not.toHaveProperty('mode');
     expect(at.puts[0]).not.toHaveProperty('box');
@@ -109,50 +107,19 @@ describe('the form', () => {
   });
 });
 
-describe('a change of them', () => {
-  it('to Copy sends the mode alone, and the key gets the two lines of Copy from the service', async () => {
-    const at = await form();
-    await click(q('[data-mode="copy"]'));
-    expect(q('.box-copy')!.textContent).toBe('In a copy the box stays on.');
-    await click(q('[data-view="lines"]'));
-    expect(JSON.parse(q<HTMLTextAreaElement>('[name="lines"]')!.value)).toEqual({ forbid: COPY });
-    await save();
-    expect(at.puts).toHaveLength(1);
-    expect(at.puts[0].mode).toBe('copy');
-    expect(at.puts[0]).not.toHaveProperty('box');
-    expect(at.lines).toEqual([]);
-    expect(at.key.policy).toEqual({ forbid: COPY });
-    expect(at.closed).toBe(true);
-  });
-
-  it('to Direct with no box sends both, and its permissions line skips the box', async () => {
-    const at = await form({}, { forbid: [{ action: 'permissions' }] });
-    await click(q('[data-mode="direct"]'));
+describe('a change of the box', () => {
+  it('to none sends it alone, and its permissions line skips the box', async () => {
+    const at = await form({ mode: 'direct' }, { forbid: [{ action: 'permissions' }] });
     await click(q('[data-box="none"]'));
     expect(q('.box-warn')).not.toBeNull();
     await save();
-    expect(at.puts).toEqual([expect.objectContaining({ mode: 'direct', box: 'none' })]);
+    expect(at.puts).toEqual([expect.objectContaining({ box: 'none' })]);
+    expect(at.puts[0]).not.toHaveProperty('mode');
     expect(at.lines).toEqual([{ forbid: [{ action: 'permissions', except: ['box'] }] }]);
   });
 
-  it('from Copy to Direct with no box sends both, and keeps the other line of Copy', async () => {
-    const at = await form({ mode: 'copy' }, { forbid: COPY });
-    await click(q('[data-mode="direct"]'));
-    await click(q('[data-box="none"]'));
-    await save();
-    expect(at.puts).toEqual([expect.objectContaining({ mode: 'direct', box: 'none' })]);
-    expect(at.lines).toEqual([{ forbid: [{ action: 'permissions', except: ['box'] }, { action: 'applyWorkspace' }] }]);
-  });
-
-  it('to Direct alone, or the box on alone, sends that field alone', async () => {
-    let at = await form({}, { forbid: [{ action: 'permissions' }] });
-    await click(q('[data-mode="direct"]'));
-    await save();
-    expect(at.puts[0].mode).toBe('direct');
-    expect(at.puts[0]).not.toHaveProperty('box');
-    expect(at.lines).toEqual([]);
-    unmountAll();
-    at = await form({}, { forbid: [{ action: 'permissions', except: ['box'] }] });
+  it('to on sends it alone', async () => {
+    const at = await form({}, { forbid: [{ action: 'permissions', except: ['box'] }] });
     await click(q('[data-box=""]'));
     await save();
     expect(at.puts[0].box).toBe('');
@@ -160,17 +127,22 @@ describe('a change of them', () => {
     expect(at.lines).toEqual([{ forbid: [{ action: 'permissions' }] }]);
   });
 
-  it('whose key was refused after the agent was saved sends neither again', async () => {
-    const at = await form({}, {}, 1);
-    await click(q('[data-mode="copy"]'));
-    await click(q('[name="may-send"]'));
-    await save();
-    expect([at.puts.length, at.puts[0].mode, at.closed]).toEqual([1, 'copy', false]);
-    await save();
-    expect(at.closed).toBe(true);
-    expect(at.puts.slice(1).every((p) => !('mode' in p) && !('box' in p))).toBe(true);
-    expect(at.key.policy!.forbid).toEqual([...COPY, { action: 'send' }]);
-  });
+});
+
+it('a Copy agent that asks for no box can take that back, and no other has the switch', async () => {
+  await form({ mode: 'copy', box: undefined });
+  expect(q('[name="box"], [data-box]')).toBeNull();
+  unmountAll();
+  const at = await form({ mode: 'copy', box: 'none' });
+  const on = () => q('[name="box"]')!.getAttribute('aria-checked');
+  expect([on(), q('.box-warn')]).toEqual(['false', null]);
+  expect(q('.ad-setup')!.textContent).not.toContain('In a copy');
+  // It stays in place once it is on, so a press can be put back.
+  await click(q('[name="box"]'));
+  expect(on()).toBe('true');
+  await save();
+  expect(at.puts[0].box).toBe('');
+  expect(at.puts[0]).not.toHaveProperty('mode');
 });
 
 it('Change permissions switched off leaves the box out, so a turn with none still starts', async () => {
@@ -269,19 +241,6 @@ describe('lines typed, then the box pressed', () => {
 });
 
 describe('a save that went half through', () => {
-  it('to Copy: what is offered is what the agent has now', async () => {
-    const at = await form({}, {}, 1);
-    await click(q('[data-mode="copy"]'));
-    await click(q('[data-box=""]'));
-    await click(q('[name="may-send"]'));
-    await save();
-    expect([at.agent.mode, at.agent.box, at.closed]).toEqual(['copy', '', false]);
-    expect(choices('Mode')).toEqual(['Direct', 'Copy']);
-    await click(q('[data-mode="direct"]'));
-    expect(q('[data-box]')).toBeNull();
-    expect(q('[name="box"]')!.getAttribute('aria-checked')).toBe('true');
-  });
-
   it.each([['On', '', SKIPS, PLAIN], ['Off', 'none', PLAIN, SKIPS]] as const)('its key saved with the box %s: put back, the key is as it was', async (_word, box, policy, there) => {
     const at = await form({}, policy as unknown as KeyPolicy, 0, 1);
     await click(q(`[data-box="${box}"]`));
@@ -294,15 +253,6 @@ describe('a save that went half through', () => {
     expect(at.key.policy).toEqual(policy);
   });
 
-  it('its key saved, then Copy: the lines of Copy join those it had', async () => {
-    await form({}, SKIPS as KeyPolicy, 0, 1);
-    await click(q('[data-box=""]'));
-    await save();
-    await click(q('[data-box="asker"]'));
-    await click(q('[data-mode="copy"]'));
-    await click(q('[data-view="lines"]'));
-    expect(JSON.parse(shown())).toEqual({ forbid: [...SKIPS.forbid, ...COPY] });
-  });
 });
 
 describe('a key that cannot be read', () => {
@@ -329,7 +279,7 @@ describe('a key that cannot be read', () => {
   });
 });
 
-it('each choice of the box says its own, in one sentence, and the note in Copy is true of all', async () => {
+it('each choice of the box says its own, in one sentence', async () => {
   await form();
   const titles = [...document.querySelectorAll<HTMLElement>('[data-box]')].map((b) => b.title);
   expect(titles).toEqual([
@@ -340,18 +290,13 @@ it('each choice of the box says its own, in one sentence, and the note in Copy i
   const said = q('[aria-label="Box"]')!.getAttribute('aria-description')!;
   expect(said.startsWith('On: The box keeps')).toBe(true);
   for (const t of titles) expect(said.split(t)).toHaveLength(2);
-  await click(q('[data-mode="copy"]'));
-  for (const box of ['asker', 'none']) {
-    await click(q(`[data-box="${box}"]`));
-    expect(q('.box-copy')!.textContent).toBe('In a copy the box stays on.');
-  }
 });
 
 describe('every order of presses ends where it began', () => {
-  const PRESSES = ['[data-mode=""]', '[data-mode="direct"]', '[data-mode="copy"]', '[data-box="asker"]', '[data-box=""]', '[data-box="none"]', '[data-view="switches"]', '[data-view="lines"]'];
+  const PRESSES = ['[data-box="asker"]', '[data-box=""]', '[data-box="none"]', '[data-view="switches"]', '[data-view="lines"]'];
   const orders = (n: number): string[][] => (n === 0 ? [[]] : orders(n - 1).flatMap((o) => PRESSES.map((p) => [...o, p])));
   const back = async () => {
-    for (const sel of ['[data-mode=""]', '[data-box="asker"]', '[data-view="lines"]']) await click(q(sel));
+    for (const sel of ['[data-box="asker"]', '[data-view="lines"]']) await click(q(sel));
   };
   const KEYS: [string, KeyPolicy, string?][] = [
     ['a plain line', PLAIN],
@@ -363,19 +308,18 @@ describe('every order of presses ends where it began', () => {
 
   // Two presses reach every state of the form; with a typed text, three. Each test
   // walks the orders that begin alike, on a form of its own.
-  const WALKS = KEYS.flatMap(([what, policy, typed]) => orders(typed ? 2 : 1).map((first) => ({ what, policy, typed, first })));
-  it.each(WALKS)('and nothing is sent: $what, from $first', async ({ policy, typed, first }) => {
-    const at = await form({}, policy);
+  const WALKS = MODES.flatMap((mode) => KEYS.flatMap(([what, policy, typed]) => orders(typed ? 2 : 1).map((first) => ({ mode, what, policy, typed, first }))));
+  it.each(WALKS)('and nothing is sent: mode "$mode", $what, from $first', async ({ mode, policy, typed, first }) => {
+    const at = await form({ mode }, policy);
     await click(q('[data-view="lines"]'));
     if (typed) await typeLines(typed);
     const before = shown();
     for (const order of orders(1).map((last) => [...first, ...last])) {
-      // A press on a choice that is not there now is none.
-      for (const sel of order) if (q(sel)) await click(q(sel));
+      for (const sel of order) await click(q(sel));
       await back();
       if (shown() !== before) expect(shown(), order.join(' ')).toBe(before);
     }
-    expect([picked('Mode'), picked('Box')]).toEqual(['Follows the workspace', 'As whoever asks it']);
+    expect(picked('Box')).toBe('As whoever asks it');
     await save();
     expect(at.lines).toEqual([]);
     expect(at.puts).toHaveLength(1);

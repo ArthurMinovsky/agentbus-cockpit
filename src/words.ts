@@ -18,9 +18,6 @@ export const AGENT_HELP = {
   access: "How it reaches its model: the tool's own subscription, or a key that is billed by use.",
   model: 'Pick one, or type a model id. Left empty, the harness uses its own default.',
   modelOf: 'Harness default leaves the choice to the harness.',
-  mode: 'Direct: its edits land in your folder. Copy: its edits land in a copy of your folder.',
-  modes: { direct: 'Its edits land in your folder.', copy: 'Its edits land in a copy of your folder.' },
-  modeFollows: "Its edits land where its workspace's do: in your folder, or in a copy of it.",
   box: 'The box keeps its commands inside your folder. Turn this off only when a tool it needs cannot run in the box.',
   boxes: {
     '': 'The box keeps its commands inside the folder it works in.',

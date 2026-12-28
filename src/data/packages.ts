@@ -220,7 +220,8 @@ const SPEC_FIELDS = ['name', 'description', 'harness', 'access', 'model', 'mode'
 
 // The create body. `fields` is what the form holds now. A field the package
 // fixes is sent only when the form differs from it; a field the package
-// leaves out is sent when the form holds one. A field the package fills
+// leaves out is sent when the form holds one. The mode is sent always: a
+// create names it. A field the package fills
 // from an input goes in `with` under that input's name, so control checks
 // it against the input's enum. Any other field the form sends (key_env,
 // and fields of later releases) passes through as it is.
@@ -243,7 +244,7 @@ export function fromPackageBody(p: AgentPackage, fields: AgentFields): AgentFrom
     }
     // The form sends trimmed text; a role from YAML ends in a newline.
     const fixed = p.spec[k]?.trim();
-    if (fixed === undefined ? now === '' : now === fixed) continue;
+    if ((k !== 'mode' || !now) && (fixed === undefined ? now === '' : now === fixed)) continue;
     out[k] = now;
   }
   if (Object.keys(inputs).length) body.with = inputs;

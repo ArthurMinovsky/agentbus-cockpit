@@ -276,19 +276,6 @@ export function policyParts(p: KeyPolicy | undefined): { allow: string; forbid?:
 // too. It goes when Copy goes.
 export const COPY_LINES: readonly PolicyRule[] = [{ action: 'permissions' }, { action: 'applyWorkspace' }];
 
-// p as the service leaves the key of an agent that goes from Direct to Copy (its
-// policy.Losing): each Copy line its forbid lines do not hold yet, added.
-export function withCopyLines(p: KeyPolicy): KeyPolicy {
-  if (p.forbid !== undefined && !Array.isArray(p.forbid)) return p;
-  const held = p.forbid ?? [];
-  // A line holds another of its action, or of its level, on anything, when it
-  // skips nothing the other names.
-  const holdsLine = (r: PolicyRule, action: string, level: string) =>
-    (r.action === action || r.action === level) && !r.on && (Array.isArray(r.except) ? r.except : []).every((x) => action !== level && !x.includes('::') && x !== action);
-  const lost = COPY_LINES.filter((c) => !held.some((r) => holdsLine(r, c.action, c.action === 'applyWorkspace' ? 'write' : c.action)));
-  return lost.length ? { ...p, forbid: [...held, ...lost] } : p;
-}
-
 // The four switches under "May": a level each, and in one line what it is of
 // what an agent asks of AgentBus and of integrations (0.7.4's policy/actions.go).
 export const NARROWS = [
