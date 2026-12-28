@@ -37,8 +37,8 @@ export type Nav = Partial<Record<Place, () => void>>;
 // holds its own. Library is what is installed; Packages is what can be.
 export const PANELS: { label: string; subs: [Place, string][] }[] = [
   { label: 'Cockpit', subs: [['cockpit', 'Cockpit']] },
-  { label: 'Library', subs: [['agents', 'Agents'], ['automations', 'Automations'], ['apps', 'Tools'], ['integrations', 'Integrations']] },
   { label: 'Keys', subs: [['keys', 'API keys'], ['models', 'Models'], ['tokens', 'Tokens']] },
+  { label: 'Library', subs: [['agents', 'Agents'], ['automations', 'Automations'], ['apps', 'Tools'], ['integrations', 'Integrations']] },
   { label: 'Packages', subs: [['packages', 'Agents'], ['packages#automations', 'Automations'], ['packages#tools', 'Tools'], ['packages#integrations', 'Integrations']] },
   { label: 'Machines', subs: [['machines', 'Machines']] },
 ];
