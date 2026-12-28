@@ -20,8 +20,8 @@
 It shows your agents' sessions, every turn, every model call and its cost. It uses only the public
 AgentBus API, so anything it shows, your own code or agent can read too.
 
-**The cockpit ships inside AgentBus.** `agentbus up` serves it on its own address and opens it
-signed in. To use it, follow the
+**The cockpit ships inside AgentBus.** `agentbus up -open` serves it on its own address and opens
+it signed in. To use it, follow the
 [AgentBus Quickstart](https://github.com/staysup/agentbus#quickstart). You do not need this
 repository for that.
 
@@ -51,14 +51,14 @@ running AgentBus (`agentbus up`) of the same version.
 
 3. Open `http://localhost:5173`.
 
-4. Connect. The address is filled in as `http://127.0.0.1:8787`. For the token, copy the file
+4. Connect. **AgentBus address** is filled in as `http://127.0.0.1:8787`. For the token, copy the file
    `token` from the data folder `agentbus up` printed (by default `~/.local/share/agentbus`):
 
    ```sh
    pbcopy < ~/.local/share/agentbus/token   # macOS; on Linux, cat it and copy it
    ```
 
-   Paste it into the Token field and press Connect. The dev server never uses the sign-in link;
+   Paste it into **Token** and press **Connect**. The dev server never uses the sign-in link;
    only the cockpit that `agentbus up` serves does.
 
 To work on the cockpit with no service, add `?recorded` to the address
@@ -75,22 +75,24 @@ button for it, so people using the cockpit never land there.
 - **The agent's mode says where its edits land.** A Direct agent works in your folder itself. A Copy
   agent works in its own copy, and **Apply** brings its changes in. Copy and Apply are planned to
   leave in 0.7.8.
-- **Sessions lists every conversation, newest first.** Each turn in it names its agent.
-- **Any message may go to any agent.** Pick it beside Send. While a turn runs, a message to the same
-  agent reaches it at its next step. A long one, or one to another agent or to Antigravity, waits
-  and runs as the next turn.
-- **Other agents answer in the conversation.** Ask in the chat, for example "ask codex to add a
-  test". The answer comes back as the next turn.
-- **Click a turn** to see its result, prompt, events, every model call with its cost, and its tools.
+- **Sessions lists the sessions you started, newest first.** The map also shows the ones your agents
+  opened.
+- **Each session has one agent.** While it works, a message reaches it at its next step. A long
+  message, or one to Antigravity, runs as the next turn, and the button then says **Queue**.
+- **Other agents answer in the same session.** Ask for one in your message, for example "ask Codex
+  to add a test". The answer comes back as the next turn.
+- **Click a turn** to see its result, its changes, the prompt, the events, every model call with its
+  cost, the context and the tools.
 
 ## Library and Packages
 
 **Packages** is what you can add: agents, automations, tools and integrations. Press a name to read
 what it does and what it needs. **Library** is what you have, on one page for each of the four.
 
-**Automations** are files of steps that run on a schedule, when a turn ends, or when you press
-**Run**. To add one, press **Check** first. It shows the steps and what your key must allow, and
-adds nothing. Then press **Add**. Each run says what started it and how each step went, and you can
+**Automations** are files of steps that run on a schedule, when a turn ends, when an agent runs
+them, or when you press **Run**. To add one, press **Check** first. It shows the steps and what your
+key must allow, and adds nothing. Then press **Add**. From then on, one with a schedule, or one that
+waits for a turn to end, starts by itself. Each run says what started it and how each step went, and you can
 stop it.
 
 ## Machines and keys
@@ -98,11 +100,11 @@ stop it.
 **Machines** lists each machine, whether it is online, and which harnesses are logged in there. A
 machine that ran `agentbus join` waits there: type the code it shows and press Approve. An offline
 machine can be removed. **Turns**, beside it, lists what runs and what waits, and on which machine.
-The steps are in
-[docs/RUNNER_PROTOCOL.md](https://github.com/staysup/agentbus/blob/main/docs/RUNNER_PROTOCOL.md).
+`agentbus join --help` has the steps.
 
-**API keys** lists every key, and each agent's own. The lines on a key say what it may do, and
-nothing waits for a person: a call runs or is refused at once. A refusal names the key and the line,
+**API keys** lists every key in use, with each agent's own and your browsers' sign-ins. The lines on
+a key say what it may do. A few rules hold whatever they say: the
+[AgentBus README](https://github.com/staysup/agentbus#agents-can-run-agentbus-too) lists them. Nothing waits for a person: a call runs or is refused at once. A refusal names the key and the line,
 and links to that key.
 
 **Models** keeps the keys of OpenRouter and of each vendor, and **Tokens** those of integrations. A
@@ -110,16 +112,17 @@ key is sent once and never shown again. An agent on a subscription uses its harn
 the machine that runs it.
 
 An agent's **Setup** holds three choices. **Mode** says where its edits land: in your folder, or in a
-copy. **Runs in a box** is on. Turned off, it takes the wall off a Direct agent, if its key allows it.
+copy. **Runs in a box** is on. A Direct agent's can be turned off, which takes the wall away. If its key
+forbids that, its turns fail.
 **Home** says whose setup its turns use: yours, or the agent's own.
 
 The agent form is one flat list. **From** (a harness or a package) fills in the name. A missing model
 key is pasted right under **Access**, and is kept in Keys. **Its key may** says what the agent may do:
 four switches, or **Lines** for the lines themselves.
 
-The agent form's **Model** offers the models the agent's access can use now. Its hover text says
-where the list came from and when, and **Refresh** reads it again. You can type any name. Left empty,
-the harness picks its own.
+The agent form's **Model** offers the models the agent's access can use. If that list cannot be
+read, **Refresh** tries again. Left empty, the harness picks its own model. OpenRouter and xAI need
+one named.
 
 ## Build
 
