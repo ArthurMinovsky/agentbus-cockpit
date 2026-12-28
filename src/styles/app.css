@@ -1234,6 +1234,10 @@ input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-v
 .rn-detail .grid :is(th, td):first-child { padding-left: 0; }
 .rn-detail .grid :is(th, td):last-child { padding-right: 0; }
 .rn-detail code, .rn-detail .cmd-line { font-size: var(--fs-xs); }
+.home-logins { table-layout: fixed; }
+.home-logins th:first-child { width: 32%; }
+.home-logins td { overflow-wrap: anywhere; }
+.home-logins .home-line { display: block; white-space: pre-wrap; user-select: all; }
 .rn-workspaces .ws-state { white-space: nowrap; color: var(--ink2); }
 .rn-workspaces .ws-state.st-closing { color: var(--amber); }
 

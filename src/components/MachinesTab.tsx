@@ -7,9 +7,10 @@ import { waitOf, waitWord } from '../data/waitWord';
 import { useNow } from '../utils/useNow';
 import type { WorkspaceOutcome } from '../data/outcome';
 import React, { useEffect, useState } from 'react';
-import { CloseState, PendingMachine, RunnerInfo, WorkspaceRow } from '../types';
+import { CloseState, PendingMachine, RunnerInfo, SavedAgent, WorkspaceRow } from '../types';
 import { formatAgo } from '../utils/format';
 import { Facts, InfoPanel, InfoPart } from './InfoPanel';
+import { HomeLogins } from './HomeLogins';
 import { RunnersState } from './RunnersList';
 import { Button, SaveReset } from './Controls';
 import { ConfirmDialog } from './Dialog';
@@ -19,7 +20,7 @@ import { Row, RowAction, Rows } from './Row';
 import { cantCheck, ineligibleWords, loginOf } from './SignInDot';
 import { useWorkspaces, WorkspacesApi, WorkspacesTable } from './Workspaces';
 import { FolderInfo } from '../data/folders';
-import { machineName } from '../data/machines';
+import { machineName, reasonWords } from '../data/machines';
 import { harnessName, LOADING, STATE } from '../words';
 
 // The parts of the Machines page (/machines), which was the Runners page: every machine, one runner each, with the machines
@@ -36,6 +37,8 @@ export interface RunnerActions {
 }
 
 export interface MachinesProps extends RunnersState {
+  // Names for the agent homes reported by each machine.
+  agents?: SavedAgent[];
   // The turn list, when the service keeps a queue: its queued and running
   // turns. Undefined when it keeps none.
   queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined; saysMachine?: boolean };
@@ -59,17 +62,6 @@ export interface MachinesProps extends RunnersState {
 
 const Sep = () => <span className="sep">·</span>;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-// The words for why a login, or a folder's report, is unknown.
-const REASON: Record<string, string> = {
-  not_reported: 'not reported yet',
-  stale: 'stale',
-  older_agentbus: 'older AgentBus',
-  not_installed: 'not installed',
-  no_status_command: 'no status command',
-  no_answer: 'no clear answer',
-};
-const reasonWords = (r?: string) => (r ? (REASON[r] ?? r.replace(/_/g, ' ')) : '');
 
 // useMachines is the Machines page's parts: list is the machines (waiting
 // machines, then the machines with their turns at once), detail the picked
@@ -121,6 +113,8 @@ export function useMachines(m: MachinesProps | undefined): { list: React.ReactNo
     <RunnerDetail
       key={shown.id}
       r={shown}
+      agents={m.agents}
+      loginsUnconfirmed={error !== null}
       onClose={close}
       folders={foldersOf(shown)}
       commands={commands && { list: cmdsOf(shown), taskOf, stop: onStopCommand }}
@@ -451,11 +445,13 @@ function overlayWords(o: boolean | string | undefined): string | undefined {
 
 const RunnerDetail: React.FC<{
   r: RunnerInfo;
+  agents?: SavedAgent[];
+  loginsUnconfirmed: boolean;
   onClose: () => void;
   folders: FolderInfo[];
   workspaces?: RunnerWorkspaces;
   commands?: { list: ApiCommand[]; taskOf?: (workspace: string) => string | undefined; stop?: (id: string) => Promise<'stopping' | 'not-running'> };
-}> = ({ r, onClose, folders, workspaces, commands }) => {
+}> = ({ r, agents, loginsUnconfirmed, onClose, folders, workspaces, commands }) => {
   const connector = r.role === 'connector';
   const overlay = overlayWords(r.copies?.overlay);
   return (
@@ -486,6 +482,7 @@ const RunnerDetail: React.FC<{
           <WorkspacesTable rows={workspaces.rows} taskOf={workspaces.taskOf} folders={workspaces.folders} close={workspaces.close} closing={workspaces.closing} stalled={workspaces.stalled} onClosing={workspaces.onClosing} outcome={workspaces.outcome} onClosed={workspaces.onClosed} />
         </>
       )}
+      {!connector && <HomeLogins machine={r} agents={agents} unconfirmed={loginsUnconfirmed} />}
       {!connector && r.harnesses.length > 0 && (
         <InfoPart title="CLIs">
         <table className="grid rn-harnesses" aria-label="CLIs">
@@ -493,7 +490,7 @@ const RunnerDetail: React.FC<{
             <tr>
               <th>CLI</th>
               <th>Version</th>
-              <th title="The CLI's own login on this machine, which a plan turn uses">Login</th>
+              <th title="Your CLI sign-in on this machine">Sign-in</th>
               <th>Since</th>
             </tr>
           </thead>

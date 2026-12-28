@@ -53,6 +53,7 @@ import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
 import { listsOf, StreamWish, useListFeed, useListRead } from './data/listEvents';
 import { machineName, manyMachines } from './data/machines';
+import { agentHome } from './data/agentHome';
 import { useQueue } from './data/useJobs';
 import { useCommands } from './data/commands';
 import { addRun } from './data/shell';
@@ -1456,7 +1457,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     [dataSource]
   );
   // The runners, with the machines that wait to join.
-  const runners = useRunners(loadRunners, feed, page === 'machines');
+  const watchHomes = page === 'agents' && savedAgents?.some((a) => agentHome(a) === 'agent');
+  const runners = useRunners(loadRunners, feed, page === 'machines', watchHomes);
   const nameOfMachine = useCallback((id: string) => machineName(id, runners.runners), [runners.runners]);
   // Not before the list is read, or failed to be: a map with one machine names none.
   const severalMachines = (runners.runners !== undefined || runners.error !== null) && manyMachines(runners.runners, tree.machines);
@@ -1489,10 +1491,13 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     };
   }, [dataSource, foldersFor]);
   const pathOfFolder = useMemo(() => (picking ? folderPaths(allSessions ?? [], folders) : undefined), [picking, allSessions, folders]);
+  const machineHomes = page === 'machines' && !!runners.runners?.some((r) => r.logins?.length);
   useEffect(() => {
     // API keys names each agent's key by its agent, Models who uses a key, and
-    // Automations whose key one belongs to.
-    if (!dataSource.listAgents || agentsDialog !== null || (page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models' && page !== 'automations')) return;
+    // Automations whose key one belongs to. Machines needs the names only
+    // when a report lists agent homes.
+    if (!dataSource.listAgents || agentsDialog !== null) return;
+    if (!machineHomes && page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models' && page !== 'automations') return;
     let active = true;
     dataSource.listAgents().then(
       (list) => {
@@ -1505,7 +1510,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     return () => {
       active = false;
     };
-  }, [dataSource, agentsDialog, agentsKey, page, agentsChanges]);
+  }, [dataSource, agentsDialog, agentsKey, page, agentsChanges, machineHomes]);
   // Read with the agents, so the secrets (each agent's key-set) are read at
   // the same moment; when an agent's form opens, also on Packages; and after a key
   // typed in it was saved or refused, so no older read undoes it.
@@ -2523,7 +2528,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   if (pageShown && page === 'agents') {
     return (
       <>
-        <AgentsPage {...agentsProps} />
+        <AgentsPage {...agentsProps} machinesError={watchHomes ? runners.error : undefined} />
         {agentsDialogEl}
       </>
     );
@@ -2581,6 +2586,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           loadRunners
             ? {
                 runners: runners.runners,
+                agents: savedAgents,
                 error: runners.error,
                 pending: runners.pending,
                 reload: runners.reload,

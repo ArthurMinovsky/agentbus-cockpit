@@ -1,5 +1,16 @@
 import type { RunnerInfo } from '../types';
 
+// The words for why a login, or a folder's report, is unknown.
+const REASON: Record<string, string> = {
+  not_reported: 'not reported yet',
+  stale: 'stale',
+  older_agentbus: 'older AgentBus',
+  not_installed: 'not installed',
+  no_status_command: 'no status command',
+  no_answer: 'no clear answer',
+};
+export const reasonWords = (r?: string) => (r ? (REASON[r] ?? r.replace(/_/g, ' ')) : '');
+
 type Listed = readonly Pick<RunnerInfo, 'id' | 'machine' | 'name' | 'role'>[] | null | undefined;
 
 // The name a person sees for a machine's id, on every screen: its name in GET
