@@ -602,6 +602,7 @@ describe('New session', () => {
   it.each([
     { state: 'no sessions', sessions: [] },
     { state: 'only archived sessions', sessions: [row('archived', { archived: true })] },
+    { state: "only another key's sessions", sessions: [row('theirs', { mine: false })] },
   ])('opens the new agent dialog from the narrow Sessions list with $state', async ({ sessions }) => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 900px)',
@@ -618,6 +619,18 @@ describe('New session', () => {
     } finally {
       r.unmount();
     }
+  });
+
+  it("the list holds your key's sessions, and the newest of those opens", async () => {
+    const svc = fakeService({
+      sessions: [row('theirs', { mine: false }), row('yours', { mine: true })],
+      events: { theirs: oneTurn('theirs', 'their work'), yours: oneTurn('yours', 'your work') },
+      agents: AGENTS,
+    });
+    const r = await mount(svc);
+    expect([...r.container.querySelectorAll('#sessions [data-session]')].map((x) => x.getAttribute('data-session'))).toEqual(['yours']);
+    expect(r.container.querySelector('#convo')?.textContent).toContain('your work');
+    r.unmount();
   });
 
   it('with no agent saved, New waits and the chat says to add one first', async () => {

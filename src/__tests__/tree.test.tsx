@@ -12,7 +12,7 @@ import { MapPage } from '../components/MapPage';
 import { SessionsColumn } from '../components/SessionsColumn';
 import { shownAskers } from '../data/breadcrumb';
 import { ApiTurn } from '../data/jobs';
-import { askerOf, belowWord, doingLook, nodeTitle, sessionTitle, toneOf, runningAsks, startedByPerson, turnsBelow, workTree } from '../data/tree';
+import { askerOf, belowWord, doingLook, nodeTitle, sessionTitle, toneOf, runningAsks, startedByPerson, startedByYou, turnsBelow, workTree } from '../data/tree';
 import { createEmptyUsage } from '../data/turns';
 import { SessionDetail, SessionSummary } from '../types';
 import { click, ev, liveReplay, render, rowSession, unmountAll, until } from './helpers';
@@ -78,6 +78,13 @@ describe('the tree of asks', () => {
   it('the list holds only what the person started: no asked session, no command', () => {
     expect(SESSIONS.filter(startedByPerson).map((s) => s.id)).toEqual(['p']);
     expect(startedByPerson(row('x', { agent: 'shell', first_agent: 'shell' }))).toBe(false);
+  });
+
+  it("your sessions are a person's with your key; a recorded file, which names no key, keeps its own", () => {
+    expect(startedByYou(row('x', { mine: true }))).toBe(true);
+    expect(startedByYou(row('x', { mine: false }))).toBe(false);
+    expect(startedByYou(row('x'))).toBe(true);
+    expect(SESSIONS.filter(startedByYou).map((s) => s.id)).toEqual(['p']);
   });
 
   it('a loop in the records is cut, not followed for ever', () => {
