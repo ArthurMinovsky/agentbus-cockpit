@@ -29,7 +29,7 @@ export function commandEnded(c: Pick<ApiCommand, 'state'>): boolean {
 }
 
 // The command ids the ons name, in their order, once each.
-export function commandIds(ons: ApiOn[] | null | undefined): string[] {
+export function commandIds(ons: ApiOn[] | undefined): string[] {
   const out: string[] = [];
   for (const on of ons ?? []) if (isCommandId(on.turn) && !out.includes(on.turn)) out.push(on.turn);
   return out;
@@ -46,7 +46,7 @@ export interface CommandsView {
   stop?(id: string): Promise<'stopping' | 'not-running'>;
 }
 
-export function useCommands(src: QueueSource | undefined, ons: ApiOn[] | null | undefined): CommandsView | undefined {
+export function useCommands(src: QueueSource | undefined, ons: ApiOn[] | undefined): CommandsView | undefined {
   const can = !!src?.getCommand;
   const [byId, setById] = useState<ReadonlyMap<string, ApiCommand>>(new Map());
   const known = useRef<Set<string>>(new Set());

@@ -7,7 +7,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AgentsDialog } from '../components/AgentsDialog';
-import { signInOf } from '../components/SignInDot';
+import { loginOf, signInOf } from '../components/SignInDot';
 import { CockpitEvent, DataSource, Harness, RunnerInfo, SavedAgent, SecretStatus, SubscriptionList } from '../types';
 import { click, ev, flush, liveReplay, render, unmountAll, until } from './helpers';
 
@@ -281,4 +281,11 @@ describe('a model key saved in the agent form', () => {
     expect(document.querySelector('.agent-form [data-access="api"]')!.getAttribute('aria-checked')).toBe('true');
     expect(document.querySelector('.agent-form input[type="password"]')).toBeNull();
   });
+});
+
+it('a login the service does not say is unknown, whatever signed_in says', () => {
+  const of = (signed_in: boolean) => ({ name: 'claude', found: true, signed_in });
+  expect([of(true), of(false)].map(loginOf)).toEqual(['unknown', 'unknown']);
+  expect(signInOf(SAVED[0], NONE, [{ ...MACHINES[0], harnesses: [of(false)] }])).toBeUndefined();
+  expect(loginOf({ ...of(false), login: 'yes' })).toBe('yes');
 });

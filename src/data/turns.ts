@@ -380,6 +380,9 @@ export function summarizeSession(
   const firstNaming = events.find((e) => NAMING_KINDS.has(e.kind) && typeof e.agent === 'string' && e.agent);
   const firstAgent = (firstNaming?.agent as string) || undefined;
   const firstAgentId = (firstNaming?.agent_id as string) || undefined;
+  // A file has no service to name the session's own agent. Its session.agent
+  // does; one from before that event has the agent its first turn named.
+  const ownId = (events.find((e) => e.kind === 'session.agent')?.agent_id as string) || firstAgentId;
   let folder = (named?.folder as string) || '';
   if (!folder) folder = guessFolder(events);
 
@@ -413,6 +416,7 @@ export function summarizeSession(
   return {
     id: sessionId,
     agent,
+    ...(ownId ? { agent_id: ownId } : {}),
     first_agent: firstAgent,
     ...(firstAgentId ? { first_agent_id: firstAgentId } : {}),
     ...(origin ? { origin } : {}),

@@ -30,13 +30,9 @@ export function keyVendorOf(agent: SavedAgent): string | undefined {
 }
 
 // loginOf is a CLI's own sign-in on its machine as one word: yes, no,
-// ineligible or unknown, from login, or from signed_in on a service before
-// 0.6.11.
+// ineligible, or unknown when the service does not say.
 export function loginOf(h: RunnerHarness): string {
-  if (h.login) return h.login;
-  if (h.signed_in === true) return 'yes';
-  if (h.signed_in === false) return 'no';
-  return 'unknown';
+  return h.login || 'unknown';
 }
 
 // ineligibleWords is a login of ineligible in plain words: signed in, with

@@ -23,7 +23,7 @@ afterEach(() => {
 describe('the ons', () => {
   const ons: ApiOn[] = [{ id: 'on_1', event: 'turn.completed', turn: 'tb1', session: 'c_new', by: { session: 'c_new', turn: 'T_new' } }];
 
-  it('reads GET /api/v0/ons, and null from a service that has no list', async () => {
+  it('reads GET /api/v0/ons; no answer is an error, never an empty or missing list', async () => {
     let status = 200;
     vi.stubGlobal(
       'fetch',
@@ -34,8 +34,7 @@ describe('the ons', () => {
     );
     const c = new TurnsClient('http://x', 'tok');
     expect(await c.listOns()).toEqual(ons);
-    status = 405;
-    expect(await c.listOns()).toBeNull();
+    for (status of [404, 405]) await expect(c.listOns()).rejects.toMatchObject({ status });
   });
 });
 

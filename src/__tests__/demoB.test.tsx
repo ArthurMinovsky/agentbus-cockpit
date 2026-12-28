@@ -178,7 +178,7 @@ describe('4. the map’s costs', () => {
 describe('6. Stop and Send while a turn runs', () => {
   const turn = (n: number, fields: Partial<Turn> = {}) =>
     ({ id: `T${n}`, turnNumber: n, sessionId: 's', startedAt: '2026-12-10T10:00:00Z', prompt: `p ${n}`, state: 'completed', agent: 'claude', agentId: 'claude', usage: createEmptyUsage(), ...fields }) as Turn;
-  const session = { id: 's', title: 's', agent: 'claude', turns: 2, turnsList: [turn(1), turn(2, { state: 'working' })], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
+  const session = { id: 's', title: 's', agent: 'claude', agent_id: 'claude', turns: 2, turnsList: [turn(1), turn(2, { state: 'working' })], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
   const boxButtons = (c: HTMLElement) => [...c.querySelectorAll('#c-reply .box-row button')] as HTMLButtonElement[];
   const lineStop = (c: HTMLElement) => c.querySelector('#convo .tb .m-live .wait-stop-slot button.wait-stop') as HTMLButtonElement | null;
   const type = async (c: HTMLElement, text: string) => {
@@ -291,7 +291,7 @@ describe('Stop on the running turn, whatever its status line says', () => {
       const running = turn(2, { state: c.state ?? 'working', ...(c.reply ? { reply: c.reply } : {}) });
       // A queued message's turn after it: Stop still goes on the running one.
       const queued = turn(3, { state: 'submitted' });
-      const session = { id: 's', title: 's', agent: 'claude', turns: 3, turnsList: [turn(1), running, queued], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
+      const session = { id: 's', title: 's', agent: 'claude', agent_id: 'claude', turns: 3, turnsList: [turn(1), running, queued], usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
       if (c.live) expect(liveStatus(c.events, Date.parse(at(30)), 'claude').state).toBe(c.live);
       const onStop = vi.fn(async () => {});
       const r = await render(

@@ -7,7 +7,6 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authorHarnesses, ConvoColumn, editText } from '../components/ConvoColumn';
-import { sessionAgent } from '../data/sessionAgent';
 import { bangLine, turnCommand } from '../data/commands';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { createEmptyUsage } from '../data/turns';
@@ -197,10 +196,6 @@ describe('a turn of the shell agent in the chat', () => {
     await click(cmd.querySelector('.cmd-stop'));
     await flush();
     expect(onStopAsked).toHaveBeenCalledWith('t_bang');
-  });
-
-  it('leaves the conversation on the agent before it (an older service, whose row names no agent of its own)', () => {
-    expect(sessionAgent({}, [turn(), ran]).id).toBe('ag_claude');
   });
 
   it('the author harnesses are the recorded ones of the turns being applied, past commands and a deleted saved agent', () => {

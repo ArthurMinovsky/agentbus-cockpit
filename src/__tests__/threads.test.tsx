@@ -41,6 +41,7 @@ function session(turns: Turn[], fields: Partial<SessionDetail> = {}): SessionDet
     id: 'p',
     title: 'p',
     agent: 'claude',
+    agent_id: 'ag_builder',
     first_agent_id: 'ag_builder',
     turns: turns.length,
     turnsList: turns,
@@ -87,7 +88,7 @@ describe('1. a session has one agent', () => {
     const onSend = vi.fn(async () => ({ session: 'p', turn: 't_1', state: 'submitted' as const }));
     const r = await render(
       <ConvoColumn
-        session={session([], { first_agent_id: undefined })}
+        session={session([], { agent_id: undefined, first_agent_id: undefined })}
         resumable
         selectedTurn={null}
         onSelectTurn={() => {}}

@@ -64,7 +64,7 @@ export function openService(first = 'short'): OpenService {
   const queued: Row[] = [{ ...turn('busy', 4, 'submitted'), number: undefined, started_seq: undefined, started: undefined, ended: undefined, asked: at(4) }];
   const unapplied: Record<string, number> = { short: 2, long: 1, busy: 0, old: 0 };
   let seq = SEQ;
-  const base = { client: '', folder: '/w/app', folder_ref: 'f1', resumable: true, first_agent: 'claude', first_agent_id: AGENT, agent: 'claude', usage: { input_tokens: 10, output_tokens: 5 }, cost_usd: 1, cost_complete: true };
+  const base = { client: '', folder: '/w/app', folder_ref: 'f1', resumable: true, first_agent: 'claude', first_agent_id: AGENT, agent: 'claude', agent_id: AGENT, usage: { input_tokens: 10, output_tokens: 5 }, cost_usd: 1, cost_complete: true };
   const sessions = () =>
     Object.keys(turns)
       .sort((a, b) => Number(b === first) - Number(a === first))

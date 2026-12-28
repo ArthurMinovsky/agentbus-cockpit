@@ -111,9 +111,8 @@ export interface QueueSource {
   listTurns(): Promise<ApiTurn[]>;
   // Stops a queued or running turn.
   stop(turnId: string): Promise<void>;
-  // The ons still waiting (GET /api/v0/ons); null on a service without the
-  // route, so the cockpit falls back to the asked session's origin.
-  listOns?(): Promise<ApiOn[] | null>;
+  // The ons still waiting (GET /api/v0/ons).
+  listOns?(): Promise<ApiOn[]>;
   // A command an agent handed to AgentBus (run_command): GET
   // /api/v0/commands/{id}; null when the service has no such command (404)
   // or no longer serves the route (410).
@@ -229,12 +228,8 @@ export class TurnsClient implements QueueSource {
     return 'stopping';
   }
 
-  async listOns(): Promise<ApiOn[] | null> {
-    const res = await this.request('/api/v0/ons', { headers: { Accept: 'application/json', Authorization: `Bearer ${this.token}` } });
-    // An older service has POST and DELETE on this path but no list.
-    if (res.status === 404 || res.status === 405) return null;
-    if (!res.ok) throw statusError(await apiError(res), res.status);
-    const data = (await res.json()) as { ons?: ApiOn[] };
+  async listOns(): Promise<ApiOn[]> {
+    const data = await this.call<{ ons?: ApiOn[] }>('GET', '/api/v0/ons');
     return Array.isArray(data.ons) ? data.ons : [];
   }
 }

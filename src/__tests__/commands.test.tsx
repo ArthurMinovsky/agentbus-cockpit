@@ -50,7 +50,7 @@ describe('finding commands', () => {
       { id: 'on_5', event: 'turn.completed', turn: 'c_2', session: 's2' },
     ];
     expect(commandIds(ons)).toEqual(['c_1', 'c_2']);
-    expect(commandIds(null)).toEqual([]);
+    expect(commandIds(undefined)).toEqual([]);
   });
 
   it('reads each command until it ends, then keeps it as it ended, after its on is gone', async () => {

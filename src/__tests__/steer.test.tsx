@@ -37,7 +37,7 @@ function turn(n: number, fields: Partial<Turn> = {}): Turn {
 }
 
 function session(turns: Turn[]): SessionDetail {
-  return { id: 's', title: 's', agent: turns[0]?.agent ?? 'claude', turns: turns.length, turnsList: turns, usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
+  return { id: 's', title: 's', agent: turns[0]?.agent ?? 'claude', agent_id: turns[0]?.agentId ?? 'claude', turns: turns.length, turnsList: turns, usage: createEmptyUsage(), resumable: true } as unknown as SessionDetail;
 }
 
 async function type(container: HTMLElement, text: string): Promise<void> {
