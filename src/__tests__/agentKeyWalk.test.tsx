@@ -112,6 +112,8 @@ function service(policy: KeyPolicy, agent: Partial<SavedAgent>) {
     create: vi.fn(),
     made: vi.fn(),
     revoke: vi.fn(),
+    signIns: vi.fn(),
+    endSignIn: vi.fn(),
     update: async (_id, version, next) => {
       call('key');
       if (version !== at.key.version) throw Object.assign(new Error('changed'), { stale: { words: 'changed', version: at.key.version! } });

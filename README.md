@@ -58,8 +58,9 @@ running AgentBus (`agentbus up`) of the same version.
    pbcopy < ~/.local/share/agentbus/token   # macOS; on Linux, cat it and copy it
    ```
 
-   Paste it into **Token** and press **Connect**. The dev server never uses the sign-in link;
-   only the cockpit that `agentbus up` serves does.
+   Paste it into **Token** and press **Connect**, then **Use the key itself**: the tab keeps the
+   key until you sign out or close it. Only the cockpit that `agentbus up` serves gets a sign-in,
+   from the sign-in link or from a pasted key.
 
 To work on the cockpit with no service, add `?recorded` to the address
 (`http://localhost:5173/?recorded`). It opens a recorded sample. The connect screen has no
@@ -102,8 +103,8 @@ machine that ran `agentbus join` waits there: type the code it shows and press A
 machine can be removed. **Turns**, beside it, lists what runs and what waits, and on which machine.
 `agentbus join --help` has the steps.
 
-**API keys** lists every key in use, with each agent's own and your browsers' sign-ins. The lines on
-a key say what it may do. A few rules hold whatever they say: the
+**API keys** lists every key in use, with each agent's own, and under a key the browsers signed in
+with it, each with **Sign out**. The lines on a key say what it may do. A few rules hold whatever they say: the
 [AgentBus README](https://github.com/staysup/agentbus#agents-can-run-agentbus-too) lists them. Nothing waits for a person: a call runs or is refused at once. A refusal names the key and the line,
 and links to that key.
 

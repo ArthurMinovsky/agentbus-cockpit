@@ -26,6 +26,7 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  LogOut,
   Menu,
   MessageSquare,
   Monitor,
@@ -68,6 +69,8 @@ export const RunIcon: React.FC = () => <Play size={13} strokeWidth={1.8} aria-hi
 export const StopIcon: React.FC = () => <CircleStop size={13} strokeWidth={1.8} aria-hidden="true" />;
 
 export const TrashIcon: React.FC = () => <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />;
+
+export const SignOutIcon: React.FC = () => <LogOut size={13} strokeWidth={1.8} aria-hidden="true" />;
 
 // OutsideIcon marks a link that leaves the cockpit.
 export const OutsideIcon: React.FC = () => <ExternalLink size={12} strokeWidth={1.8} aria-hidden="true" />;

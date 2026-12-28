@@ -78,6 +78,13 @@ export function nextTurn(fn: () => void): void {
   loopTurn(fn, 0);
 }
 
+// On the connect screen: a key pasted where it gets no sign-in (here the page is
+// not on the service's own address) is kept only once the person says so.
+export async function useKeyItself(container: HTMLElement): Promise<void> {
+  const keep = container.querySelector('.connect-keep');
+  if (keep) await click(keep);
+}
+
 // Let pending promises and effects settle.
 export async function flush(): Promise<void> {
   await act(async () => {

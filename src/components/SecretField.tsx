@@ -25,14 +25,15 @@ export const statusOf = (e: unknown) => (e as { status?: number } | null)?.statu
 
 export const CHANGED_ELSEWHERE = 'It changed elsewhere. The list was read again.';
 
-// setterWords is who set a secret: the key's name for a person, "an agent" for
+// setterWords is who set a secret: the key's name for a person, with the cockpit
+// sign-in it was done through (the API keys page lists it), "an agent" for
 // a Direct agent's turn, AgentBus for its own. A kind the cockpit does not
 // know, or no setter, says nothing.
 export function setterWords(by: SecretSetter | undefined): string {
   if (!by || typeof by !== 'object') return '';
   switch (by.kind) {
     case 'person':
-      return by.key_name || 'an API key';
+      return `${by.key_name || 'an API key'}${by.signin ? `, sign-in ${by.signin}` : ''}`;
     case 'agent':
       return 'an agent';
     case 'agentbus':

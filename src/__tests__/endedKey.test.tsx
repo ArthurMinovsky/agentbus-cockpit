@@ -7,10 +7,10 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit } from '../Cockpit';
-import { createAuthSession, isUnauthorized, KEY_REVOKED, keyRefused } from '../data/connection';
+import { createAuthSession, isUnauthorized, SIGN_IN_ENDED, keyRefused } from '../data/connection';
 import { TurnsClient } from '../data/jobs';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { click, flushTurns, render, unmountAll } from './helpers';
+import { click, flushTurns, render, unmountAll, useKeyItself } from './helpers';
 
 const ADDR = 'http://127.0.0.1:8787';
 const OLD = 'tok-old';
@@ -99,6 +99,8 @@ async function signIn(c: HTMLElement, token: string) {
     c.querySelector('form.connect')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
   for (let i = 0; i < 6; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+  await useKeyItself(c);
+  for (let i = 0; i < 6; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 }
 
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -121,7 +123,7 @@ describe('a key that stops working in an open tab', () => {
   // The upgrade: the service restarts, the stream drops, and from then on
   // every request with the old key is refused.
   const cases: [string, Answer, string][] = [
-    ['a 401 on every request', (_p, _m, t) => (t === OLD ? refused(401, DENIED) : undefined), KEY_REVOKED],
+    ['a 401 on every request', (_p, _m, t) => (t === OLD ? refused(401, DENIED) : undefined), SIGN_IN_ENDED],
     ['a key made before 0.7.3', (p, _m, t) => (t === OLD ? refused(403, NO_POLICY(p.split('/').pop()!)) : undefined), ''],
     ['a policy that refuses only the stream', (p, _m, t) => (t === OLD && p === '/api/v0/events' ? refused(403, FORBID('streamEvents')) : undefined), keyRefused(`${FORBID('streamEvents')} The line: ${ruleFor(FORBID('streamEvents'))}.`)],
   ];
@@ -208,7 +210,7 @@ describe('a key that stops working in an open tab', () => {
     const { container: c } = await render(<Cockpit />);
     await flushTurns();
     await click(c.querySelector(`[data-key="${ROOT.id}"] .act-remove`));
-    expect(c.querySelector('.confirm-warn')?.textContent).toContain('This cockpit is signed in with this key.');
+    expect(c.querySelector('.key-revoke-ask .nd-note')?.firstElementChild?.textContent).toBe('This browser is signed in with this key, so you are signed out here. Run agentbus open for a new sign-in link.');
     // Watched all the way: once the connect screen is up, the view is gone.
     let readAgain = false;
     const watch = new MutationObserver(() => (readAgain ||= !!c.textContent?.includes('Read again')));
@@ -218,7 +220,7 @@ describe('a key that stops working in an open tab', () => {
     watch.disconnect();
     expect(readAgain).toBe(false);
     expect(c.querySelectorAll('form.connect')).toHaveLength(1);
-    expect(c.querySelector('.connect-error')?.textContent).toBe(shown(KEY_REVOKED));
+    expect(c.querySelector('.connect-error')?.textContent).toBe(shown(SIGN_IN_ENDED));
     expect(sessionStorage.getItem('agentbus.token')).toBeNull();
     const asked = s.calls.length;
     await flushTurns();
@@ -286,7 +288,7 @@ describe('integrations and archiving', () => {
     await click(c.querySelector('.pg-list .colbody a[href="/integrations"]'));
     await flushTurns();
     expect(c.querySelectorAll('form.connect')).toHaveLength(1);
-    expect(c.querySelector('.connect-error')?.textContent).toBe(shown(KEY_REVOKED));
+    expect(c.querySelector('.connect-error')?.textContent).toBe(shown(SIGN_IN_ENDED));
   });
 });
 

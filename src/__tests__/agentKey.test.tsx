@@ -13,7 +13,6 @@ import { choose, click, flushTurns, render, unmountAll } from './helpers';
 
 const HARNESSES: Harness[] = [{ name: 'claude', label: 'Claude Code', found: true, signed_in: true, access: [{ kind: 'subscription', label: 'Subscription', models: ['opus'] }] } as Harness];
 const ROOT: ApiKey = { id: 'key_00000000000000aa', name: 'first key', policy: {}, version: 1, inherits: [] };
-const SIGNIN: ApiKey = { id: 'key_00000000000000ee', name: 'cockpit, Chrome, Dec 22', policy: {}, version: 1, made_by: ROOT.id, inherits: [ROOT.id], signin: true };
 const OWN: ApiKey = { id: 'key_00000000000000dd', name: 'Writer', policy: { forbid: [{ action: 'send' }] }, version: 2, made_by: ROOT.id, inherits: [ROOT.id], agent: 'a_0123456789abcdef' };
 const WRITER = { id: 'a_0123456789abcdef', name: 'Writer', harness: 'claude', access: 'subscription', key_id: OWN.id } as SavedAgent;
 
@@ -25,12 +24,14 @@ function keys(own: Partial<ApiKey> = {}, offered = true) {
   const held = { ...OWN, ...own };
   return {
     offered: async () => offered,
-    list: vi.fn(async (): Promise<ApiKey[]> => [ROOT, SIGNIN, held]),
-    me: async () => SIGNIN,
+    list: vi.fn(async (): Promise<ApiKey[]> => [ROOT, held]),
+    me: async () => ROOT,
     create: vi.fn(),
     update: vi.fn(async (_id: string, version: number, policy: KeyPolicy): Promise<ApiKey> => ({ ...held, version: version + 1, policy })),
     made: vi.fn(),
     revoke: vi.fn(),
+    signIns: vi.fn(),
+    endSignIn: vi.fn(),
   } satisfies ApiKeysApi;
 }
 
@@ -270,7 +271,7 @@ describe("the key of an agent on edit", () => {
     const f = await form(api, WRITER);
     await f.flip('send');
     await f.flip('write');
-    api.list.mockResolvedValue([ROOT, SIGNIN, { ...OWN, version: 5, policy: { forbid: [{ action: 'send' }, { action: 'delete' }] } }]);
+    api.list.mockResolvedValue([ROOT, { ...OWN, version: 5, policy: { forbid: [{ action: 'send' }, { action: 'delete' }] } }]);
     await f.save();
     expect(f.put).not.toHaveBeenCalled();
     expect(f.c.querySelector('.key-stale')!.textContent).toContain('version 5: Keeps everything the keys above it allow. May not send or delete.');
@@ -433,7 +434,7 @@ describe('the findings of the first review', () => {
     await f.lines();
     await f.type(JSON.stringify({ allow: READS.slice(0, 2) }));
     expect(f.c.querySelector('.key-stale')).toBeNull();
-    api.list.mockResolvedValue([ROOT, SIGNIN, { ...OWN, version: 3, policy: { allow: [{ action: 'read' }] } }]);
+    api.list.mockResolvedValue([ROOT, { ...OWN, version: 3, policy: { allow: [{ action: 'read' }] } }]);
     await f.save();
     expect(f.foot('.key-stale')).toBe('The lines you typed are sent in place of these, version 3: Allows only: read. Use these');
     expect(JSON.parse(f.text().value)).toEqual({ allow: READS.slice(0, 2) });
@@ -450,7 +451,7 @@ describe('the findings of the first review', () => {
     const f = await form(api, { ...WRITER, mode: 'direct' });
     await f.lines();
     await f.type('{"forbid": [{"action": "write"}]}');
-    api.list.mockResolvedValue([ROOT, SIGNIN, { ...OWN, version: 3, policy: { forbid: [{ action: 'permissions' }] } }]);
+    api.list.mockResolvedValue([ROOT, { ...OWN, version: 3, policy: { forbid: [{ action: 'permissions' }] } }]);
     await f.save();
     await click(f.c.querySelector('.key-under'));
     expect(f.c.querySelector('.key-stale')).toBeNull();
@@ -518,7 +519,7 @@ describe('the findings of the first review', () => {
     const f = await form(api, { ...WRITER, mode: 'direct' });
     await f.press('[data-mode="copy"]');
     expect(await f.line()).toBe('May not send, change permissions or apply workspace.');
-    api.list.mockResolvedValue([ROOT, SIGNIN, { ...OWN, version: 3, policy: { forbid: [{ action: 'send' }, ...COPY_LINES] } }]);
+    api.list.mockResolvedValue([ROOT, { ...OWN, version: 3, policy: { forbid: [{ action: 'send' }, ...COPY_LINES] } }]);
     await f.save();
     expect(api.update).not.toHaveBeenCalled();
     expect(f.onClose).toHaveBeenCalledTimes(1);
@@ -531,9 +532,9 @@ describe('the findings of the first review', () => {
     await f.flip('permissions');
     expect(await f.line()).toBe('May not apply workspace.');
     const held = { ...OWN, version: 4, policy: { forbid: [{ action: 'permissions' }, { action: 'applyWorkspace' }] } };
-    api.list.mockResolvedValue([ROOT, SIGNIN, held]);
+    api.list.mockResolvedValue([ROOT, held]);
     if (what === 'read') api.list.mockRejectedValueOnce(new Error('no answer'));
-    else if (what === 'missing') api.list.mockResolvedValueOnce([ROOT, SIGNIN]);
+    else if (what === 'missing') api.list.mockResolvedValueOnce([ROOT]);
     else api.update.mockRejectedValueOnce(new Error('no answer'));
     await f.save();
     expect(f.onClose).not.toHaveBeenCalled();
@@ -552,7 +553,7 @@ describe('the findings of the first review', () => {
     const api = keys({ policy: {} });
     const f = await form(api, { ...WRITER, mode: 'direct' });
     await f.press('[data-mode="copy"]');
-    api.list.mockResolvedValue([ROOT, SIGNIN, { ...OWN, version: 5, policy: { forbid: [{ action: 'write' }, { action: 'permissions' }] } }]);
+    api.list.mockResolvedValue([ROOT, { ...OWN, version: 5, policy: { forbid: [{ action: 'write' }, { action: 'permissions' }] } }]);
     await f.save();
     expect(f.onClose).not.toHaveBeenCalled();
     expect(f.foot('.key-stale')).toBe('Its lines now, version 5: Keeps everything the keys above it allow. May not write or change permissions. ');
@@ -566,7 +567,7 @@ describe('the findings of the first review', () => {
     api.update.mockRejectedValueOnce(stale(3));
     const f = await form(api, WRITER);
     await f.flip('write');
-    api.list.mockResolvedValue([ROOT, SIGNIN, { ...OWN, version: 3, policy: undefined }]);
+    api.list.mockResolvedValue([ROOT, { ...OWN, version: 3, policy: undefined }]);
     await f.save();
     await f.save();
     expect(f.put).not.toHaveBeenCalled();

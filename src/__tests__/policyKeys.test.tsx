@@ -7,10 +7,11 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { ApiKey, keyTree, policyWords, takesKeyPolicy } from '../data/apiKeys';
+import { ApiKey, KeySignIn, keyTree, policyWords, takesKeyPolicy } from '../data/apiKeys';
 import { checkConnection } from '../data/connection';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { click, flushTurns, render, unmountAll, untilPopstate } from './helpers';
+import { formatWhen } from '../utils/format';
+import { click, factsOf, flushTurns, render, unmountAll, untilPopstate } from './helpers';
 
 const BASE = 'http://cockpit.test';
 // A fake value: no one's key.
@@ -35,11 +36,15 @@ const ROOT: ApiKey = { id: 'key_00000000000000aa', name: 'first key', created: '
 const CHILD: ApiKey = { id: 'key_00000000000000bb', name: 'ci', created: '2026-12-22T09:00:00Z', policy: { allow: [{ action: 'read' }], forbid: [{ action: 'permissions' }] }, version: 3, made_by: ROOT.id, inherits: [ROOT.id] };
 const NONE: ApiKey = { id: 'key_00000000000000cc', name: 'nothing', created: '2026-12-22T09:00:00Z', policy: { allow: [] }, version: 1, made_by: ROOT.id, inherits: [ROOT.id] };
 const AGENT: ApiKey = { id: 'key_00000000000000dd', name: 'Writer', created: '2026-12-22T10:00:00Z', policy: {}, version: 1, made_by: ROOT.id, inherits: [ROOT.id], agent: 'a_0123456789abcdef' };
-const SIGNIN: ApiKey = { id: 'key_00000000000000ee', name: 'cockpit, Chrome, Dec 22', created: '2026-12-22T08:00:00Z', policy: {}, version: 1, made_by: ROOT.id, inherits: [ROOT.id], signin: true };
-const ALL = [ROOT, CHILD, NONE, AGENT, SIGNIN];
+// The browser the cockpit runs in, and another one, both signed in with the root
+// key; and one signed in with a key below it, never used.
+const MINE: KeySignIn = { id: 'si_00000000000000e1', key: ROOT.id, label: 'cockpit, Chrome, Dec 22', created: '2026-12-22T08:00:00Z', last_used: '2026-12-22T09:30:00Z' };
+const LAPTOP: KeySignIn = { id: 'si_00000000000000e2', key: ROOT.id, label: 'cockpit, Firefox, Dec 21', created: '2026-12-21T08:00:00Z', last_used: '2026-12-21T08:30:00Z' };
+const CI_BROWSER: KeySignIn = { id: 'si_00000000000000e3', key: CHILD.id, label: 'cockpit, Dec 20', created: '2026-12-20T08:00:00Z' };
+const ALL = [ROOT, CHILD, NONE, AGENT];
 
 const MADE = {
-  ends: { keys: [CHILD], agents: [{ id: AGENT.agent, name: 'Writer', key_id: AGENT.id }], ons: [] },
+  ends: { keys: [CHILD], agents: [{ id: AGENT.agent, name: 'Writer', key_id: AGENT.id }], ons: [], signins: 3 },
   goes_on: { turns: [{ id: 't_0123456789abcdef', session: 's_0123456789abcdef', state: 'working', asked: '2026-12-22T11:00:00Z' }], ons: [] },
 };
 
@@ -47,6 +52,7 @@ const MADE = {
 function service(openapi: unknown, keys: ApiKey[] = ALL, on: (method: string, path: string, body?: Record<string, unknown>) => Response | undefined = () => undefined) {
   const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
   const kept = keys.map((k) => ({ ...k }));
+  const signins = [MINE, LAPTOP, CI_BROWSER];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -61,7 +67,13 @@ function service(openapi: unknown, keys: ApiKey[] = ALL, on: (method: string, pa
       if (path === '/api/v0/version') return json({ version: 'dev' });
       if (path === '/api/v0/sessions') return json({ store: 'st', seq: 1, sessions: [] });
       if (path === '/api/v0/secrets') return json({ secrets: [] });
-      if (path === '/api/v0/keys/me') return json(kept.find((k) => k.id === SIGNIN.id) ?? kept[0]);
+      if (path === '/api/v0/keys/me') return json({ ...kept[0], signin: MINE });
+      const login = /^\/api\/v0\/keys\/(key_\w+)\/signins(?:\/(si_\w+))?$/.exec(path);
+      if (login && !login[2]) return json({ signins: signins.filter((x) => x.key === login[1]) });
+      if (login && method === 'DELETE') {
+        signins.splice(signins.findIndex((x) => x.id === login[2]), 1);
+        return new Response(null, { status: 204 });
+      }
       if (path === '/api/v0/costs')
         return json({
           by: url.searchParams.get('by'),
@@ -94,7 +106,7 @@ function service(openapi: unknown, keys: ApiKey[] = ALL, on: (method: string, pa
       return json({ error: 'not found' }, 404);
     }),
   );
-  return { calls, kept };
+  return { calls, kept, signins };
 }
 
 async function open() {
@@ -140,7 +152,6 @@ describe('making a key', () => {
     const c = await open();
     await click(c.querySelector('.new-key'));
     await flushTurns();
-    // The cockpit is signed in with a sign-in: the key it acts with is above.
     expect(c.querySelector('.key-new .key-inherits')?.textContent).toContain(`What first key, ${ROOT.id}, may do. Keeps everything the keys above it allow.`);
     expect(c.querySelector('.key-new select, .key-new [name="policy"]')).toBeNull();
     expect(make(c).disabled).toBe(true);
@@ -323,7 +334,7 @@ const values = (c: HTMLElement, id: string) => [...row(c, id).querySelectorAll('
 const lines = (c: HTMLElement, id: string) => values(c, id).slice(0, 2);
 
 describe('the list', () => {
-  it('is the tree it is, with agents, sign-ins and the root told apart', async () => {
+  it('is the tree it is, with agents and the root told apart', async () => {
     service(NEW);
     const c = await open();
     const kinds = [...c.querySelectorAll('[data-key]')].map((r) => [r.getAttribute('data-key'), r.querySelector('.row-ic [role="img"]')?.getAttribute('aria-label')]);
@@ -332,15 +343,12 @@ describe('the list', () => {
       [CHILD.id, 'An API key'],
       [NONE.id, 'An API key'],
       [AGENT.id, "An agent's key"],
-      [SIGNIN.id, 'A cockpit sign-in'],
     ]);
     // Every key below the root is set in under it.
     const setIn = (id: string) => (row(c, id) as HTMLElement).style.getPropertyValue('--in');
     expect(setIn(ROOT.id)).toBe('');
     expect(setIn(CHILD.id)).toBe('1.25rem');
-    expect(keyTree(ALL).map((n) => [n.k.id, n.below.map((b) => b.k.id)])).toEqual([[ROOT.id, [CHILD.id, NONE.id, AGENT.id, SIGNIN.id]]]);
-    // A sign-in has no lines of its own to change.
-    expect(row(c, SIGNIN.id).querySelector('.act-edit')).toBeNull();
+    expect(keyTree(ALL).map((n) => [n.k.id, n.below.map((b) => b.k.id)])).toEqual([[ROOT.id, [CHILD.id, NONE.id, AGENT.id]]]);
     // A click shows the rest: its id, and the keys above it.
     await click(row(c, CHILD.id));
     expect(c.querySelector('.info-panel code')?.textContent).toBe(CHILD.id);
@@ -372,6 +380,54 @@ describe('the list', () => {
     expect(c.querySelector('.pg-main')?.textContent).not.toContain('$0');
     const asked = s.calls.filter((x) => x.path.startsWith('/api/v0/costs')).map((x) => new URL(x.path, BASE).searchParams.get('by'));
     expect(asked.sort()).toEqual(['acting_key', 'starting_key']);
+  });
+});
+
+describe("a key's sign-ins", () => {
+  const under = (c: HTMLElement, id: string) =>
+    [...row(c, id).querySelectorAll('[data-signin]')].map((r) => [r.getAttribute('data-signin'), r.querySelector('.row-name')?.textContent, r.querySelector('.row-line')?.textContent]);
+  const signOut = (c: HTMLElement, s: KeySignIn) => click(c.querySelector(`[data-signin="${s.id}"] .act-signout`));
+  const ask = (c: HTMLElement) => c.querySelector('.key-signout-ask');
+
+  it('are under their key, with the browser, its last use and which is this one; a key with none says nothing', async () => {
+    service(NEW);
+    const c = await open();
+    const at = (s: KeySignIn) => formatWhen(s.last_used);
+    expect(under(c, ROOT.id)).toEqual([
+      [MINE.id, MINE.label, `This browser · last used ${at(MINE)} · ${MINE.id}`],
+      [LAPTOP.id, LAPTOP.label, `last used ${at(LAPTOP)} · ${LAPTOP.id}`],
+    ]);
+    expect(under(c, CHILD.id)).toEqual([[CI_BROWSER.id, CI_BROWSER.label, `never used · ${CI_BROWSER.id}`]]);
+    expect(row(c, NONE.id).querySelector('.row-more')).toBeNull();
+    // The key this browser acts with is marked, and only that one.
+    expect([...c.querySelectorAll('[data-key]')].filter((r) => r.querySelector(':scope > .row-main .row-line')?.textContent === 'This cockpit').map((r) => r.getAttribute('data-key'))).toEqual([ROOT.id]);
+  });
+
+  it('signs another browser out after a confirm, and reads them again', async () => {
+    const s = service(NEW);
+    const c = await open();
+    await signOut(c, LAPTOP);
+    expect(ask(c)?.textContent).toContain('That browser is signed out now. Its key, and all made with it, stay.');
+    expect(s.calls.some((x) => x.method === 'DELETE')).toBe(false);
+    await click(ask(c)!.querySelector('.confirm-go'));
+    await flushTurns();
+    expect(s.calls.filter((x) => x.method === 'DELETE').map((x) => x.path)).toEqual([`/api/v0/keys/${ROOT.id}/signins/${LAPTOP.id}`]);
+    expect(ask(c)).toBeNull();
+    expect(under(c, ROOT.id).map((x) => x[0])).toEqual([MINE.id]);
+  });
+
+  it('asks only of the keys its own may end: the service refuses any other', async () => {
+    const s = service(NEW, [CHILD, ROOT, NONE]);
+    await open();
+    expect(s.calls.filter((x) => x.path.endsWith('/signins')).map((x) => x.path)).toEqual([`/api/v0/keys/${CHILD.id}/signins`]);
+  });
+
+  it('says when they could not be read, and nothing of a key that has just ended', async () => {
+    const words = 'the store could not be read';
+    service(NEW, ALL, (_m, p) => (p === `/api/v0/keys/${ROOT.id}/signins` ? json({ error: words }, 503) : p === `/api/v0/keys/${CHILD.id}/signins` ? json({ error: 'no such key' }, 404) : undefined));
+    const c = await open();
+    expect(row(c, ROOT.id).querySelector('.form-error')?.textContent).toBe(`Could not read its sign-ins: ${words} Read again`);
+    expect(row(c, CHILD.id).querySelector('.row-more')).toBeNull();
   });
 });
 
@@ -461,7 +517,9 @@ describe('revoking a key', () => {
     expect(ask(c)?.querySelector('.key-ends')?.textContent).toContain(`key ci, ${CHILD.id}; agent Writer`);
     expect([...ask(c)!.querySelectorAll('.nd-note > p')].map((p) => p.textContent)).toEqual(['It stops working now, with every key below it.', 'This cannot be undone: make a new key instead.']);
     expect(ask(c)?.querySelector('.key-goes-on')?.textContent).toBe('t_0123456789abcdef (working). Open one to stop it.');
-    expect(ask(c)?.textContent).toContain('This cockpit is signed in with a key below it.');
+    // First, that this browser is one of those signed out; then how many are.
+    expect(ask(c)!.querySelector('.nd-note')!.firstElementChild!.textContent).toBe('This browser is signed in with this key, so you are signed out here. Run agentbus open for a new sign-in link.');
+    expect(factsOf(ask(c)!).get('Signs out')?.textContent).toBe('3 browsers');
     expect(s.calls.some((x) => x.method === 'DELETE')).toBe(false);
     await click(ask(c)?.querySelector('.key-open-turn'));
     await flushTurns();

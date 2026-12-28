@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  actsAs,
   alsoMayNot,
   ApiKey,
   ApiKeysApi,
@@ -10,8 +9,10 @@ import {
   hasSwitches,
   isStale,
   KeyNode,
+  KeySignIn,
   keyTree,
   MadeKey,
+  mayEnd,
   mayDo,
   Narrow,
   NARROWS,
@@ -28,18 +29,18 @@ import { formatWhen } from '../utils/format';
 import type { FootProps } from './ColumnFoot';
 import { Cost } from './Cost';
 import { Button, FieldLabel, NewButton, SaveReset, Seg, Switch } from './Controls';
-import { Dialog, DialogActions } from './Dialog';
+import { ConfirmDialog, Dialog, DialogActions } from './Dialog';
 import { EndKeyDialog } from './KeyEnds';
 import { AgentIcon, CopyButton, KeyIcon, SignInIcon, Status } from './Icons';
 import { Facts, InfoPanel } from './InfoPanel';
 import { Loading, Notice, WithCode } from './Notice';
 import { PageFrame } from './PageFrame';
 import { Row, RowAction, Rows } from './Row';
-import { ReadError } from './SecretField';
+import { ReadError, statusOf, useFollowedRead } from './SecretField';
 
 // The API keys page (/keys): AgentBus's own keys, one row each, each under the
-// key that made it. The person's keys, the cockpit's sign-ins and each agent's
-// own key read apart by their icon. A click shows a key's detail. Its lines change in place (PATCH, with
+// key that made it. The person's keys and each agent's own key read apart by
+// their icon. The browsers signed in with a key are listed under it. A click shows a key's detail. Its lines change in place (PATCH, with
 // the version read); "+ New" makes a key by name, its lines optional; Remove
 // first shows what a revoke would end. An agent's own key has no Remove, since
 // that ends the agent: the agent is what is removed. Shown only by a service whose keys hold
@@ -50,7 +51,6 @@ const WEEK_MS = 7 * 86_400_000;
 // What a key is: its icon, and its word.
 function kindOf(k: ApiKey): [React.FC, string] {
   if (k.agent) return [AgentIcon, "An agent's key"];
-  if (k.signin) return [SignInIcon, 'A cockpit sign-in'];
   return [KeyIcon, k.made_by ? 'An API key' : 'The root key'];
 }
 
@@ -200,6 +200,28 @@ const flat = (nodes: KeyNode[], depth = 0): { k: ApiKey; depth: number }[] => no
 const TAG = 'This cockpit';
 
 const keyInHash = () => KEY_ID.exec(window.location.hash)?.[0] ?? null;
+
+// The browsers signed in with a key, under its row: which one is this one, when
+// each was last used, and Sign out. The id is the one "Set by" names.
+const SignIns: React.FC<{ of: KeySignIn[]; mine?: string; onSignOut: (s: KeySignIn) => void }> = ({ of, mine, onSignOut }) => (
+  <Rows label="Signed in" className="key-signins">
+    {of.map((s) => (
+      <Row
+        key={s.id}
+        data-signin={s.id}
+        icon={
+          <span role="img" title="A cockpit sign-in" aria-label="A cockpit sign-in">
+            <SignInIcon />
+          </span>
+        }
+        name={s.label}
+        line={[s.id === mine && 'This browser', s.last_used ? `last used ${formatWhen(s.last_used)}` : 'never used', s.id].filter(Boolean).join(' · ')}
+        actions={<RowAction act="signout" name={s.label} onClick={() => onSignOut(s)} />}
+      />
+    ))}
+  </Rows>
+);
+
 export const notListed = (id: string) => `The key ${id} is not in the list: it was revoked, or your key may not read it.`;
 
 export const ApiKeysPage: React.FC<
@@ -239,6 +261,7 @@ export const ApiKeysPage: React.FC<
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const [making, setMaking] = useState(false);
+  const [signingOut, setSigningOut] = useState<KeySignIn | null>(null);
   // Only the newest read is kept.
   const seq = useRef(0);
   // A 401 to it ends the sign-in: the connect screen says so.
@@ -276,6 +299,20 @@ export const ApiKeysPage: React.FC<
     };
   }, [reload, offered]);
 
+  // Each key's sign-ins, or why they could not be read. Asked only of the keys
+  // this cockpit's own may end: the service refuses the rest, and records it.
+  const meId = me?.id;
+  const readSignIns = useCallback(async () => {
+    const mayAsk = (list ?? []).filter((k) => mayEnd(k, meId));
+    const got = await Promise.all(
+      mayAsk.map((k) =>
+        api.signIns(k.id).catch((e: Error) => (statusOf(e) === 404 ? [] : e)), // 404: the key ended since the list was read
+      ),
+    );
+    return new Map(mayAsk.map((k, i) => [k.id, got[i]]));
+  }, [api, list, meId]);
+  const { value: signIns, reload: signInsAgain } = useFollowedRead(feed, 'signins', readSignIns);
+
   const read = !!list;
   useEffect(() => {
     if (asked && read) document.querySelector(`[data-key="${asked}"]`)?.scrollIntoView?.({ block: 'center' });
@@ -296,8 +333,8 @@ export const ApiKeysPage: React.FC<
             const name = keyName(k, agents);
             const lines = policyParts(k.policy);
             const cost = costs.get(k.id);
-            // The key this cockpit calls with, or the one its sign-in holds.
-            const mine = !!me && (me.id === k.id || (me.signin && me.made_by === k.id));
+            const browsers = signIns?.get(k.id);
+            const unread = browsers instanceof Error ? browsers.message : null;
             return (
               <Row
                 key={k.id}
@@ -311,10 +348,10 @@ export const ApiKeysPage: React.FC<
                 name={name}
                 on={info === k.id}
                 onSelect={() => setInfo((x) => (x === k.id ? null : k.id))}
-                status={!k.policy && !k.signin && <Status state="refused" reason="Its lines cannot be read, so it allows nothing." />}
-                line={mine ? TAG : undefined}
+                status={!k.policy && <Status state="refused" reason="Its lines cannot be read, so it allows nothing." />}
+                line={me?.id === k.id ? TAG : undefined}
                 data={[
-                  k.signin ? undefined : k.policy ? lines.allow : 'nothing',
+                  k.policy ? lines.allow : 'nothing',
                   lines.forbid,
                   cost && <WeekCost row={cost} />,
                   cost?.calls || undefined,
@@ -322,12 +359,18 @@ export const ApiKeysPage: React.FC<
                 ]}
                 actions={
                   <>
-                    {!k.signin && <RowAction act="edit" name={name} open={editing.has(k.id)} onClick={() => setEditing((x) => (x.has(k.id) ? new Set([...x].filter((id) => id !== k.id)) : new Set([...x, k.id])))} />}
+                    <RowAction act="edit" name={name} open={editing.has(k.id)} onClick={() => setEditing((x) => (x.has(k.id) ? new Set([...x].filter((id) => id !== k.id)) : new Set([...x, k.id])))} />
                     {!k.agent && <RowAction act="remove" name={name} onClick={() => setRevoking(k)} />}
                   </>
                 }
               >
-                {editing.has(k.id) && <LinesEditor k={k} api={api} onSaved={reload} drafts={drafts} />}
+                {(editing.has(k.id) || unread !== null || (Array.isArray(browsers) && browsers.length > 0)) && (
+                  <>
+                    {editing.has(k.id) && <LinesEditor k={k} api={api} onSaved={reload} drafts={drafts} />}
+                    <ReadError error={unread && `Could not read its sign-ins: ${unread}`} onAgain={() => void signInsAgain()} />
+                    {Array.isArray(browsers) && browsers.length > 0 && <SignIns of={browsers} mine={me?.signin?.id} onSignOut={setSigningOut} />}
+                  </>
+                )}
               </Row>
             );
           })}
@@ -355,6 +398,16 @@ export const ApiKeysPage: React.FC<
       {revoking && list && (
         <RevokeDialog k={revoking} name={keyName(revoking, agents)} me={me} api={api} feed={feed} onOpenTurn={onOpenTurn} onDone={reload} onClose={() => setRevoking(null)} />
       )}
+      {signingOut && (
+        <SignOutDialog
+          s={signingOut}
+          // This browser's own is the foot's Sign out, which also forgets the token.
+          onSignOut={signingOut.id === me?.signin?.id ? foot.onDisconnect : undefined}
+          api={api}
+          onDone={() => void signInsAgain()}
+          onClose={() => setSigningOut(null)}
+        />
+      )}
       {making && <NewKeyDialog api={api} onSent={reload} onClose={() => setMaking(false)} />}
     </>
   );
@@ -367,8 +420,8 @@ const KeyFacts: React.FC<{ k: ApiKey; all: ApiKey[]; cost?: CostRow; agents?: Ag
   return (
     <Facts
       of={[
-        ['Is', k.agent ? `${kindOf(k)[1]}. It has no value to copy.` : k.signin ? `${kindOf(k)[1]}. It has no lines: change those of the key above it.` : kindOf(k)[1]],
-        ['Its lines', !k.signin && policyWords(k.policy).map((w) => <div key={w}>{w}</div>)],
+        ['Is', k.agent ? `${kindOf(k)[1]}. It has no value to copy.` : kindOf(k)[1]],
+        ['Its lines', policyWords(k.policy).map((w) => <div key={w}>{w}</div>)],
         ['Under', up.map((id) => <div key={id}>{named(id, all)}</div>)],
         ['It made', made.map((x) => <div key={x.id}>{x.agent ? keyName(x, agents) : `${x.name}, ${x.id}`}</div>)],
         ['Made', formatWhen(k.created)],
@@ -426,11 +479,15 @@ const RevokeDialog: React.FC<{
     title={`Remove ${name}?`}
     line={
       <>
+        {endsMe(k, me) && (
+          <Notice kind="warn" className="key-signs-out">
+            <WithCode text={`This browser is signed in with ${me?.id === k.id ? 'this key' : 'a key below it'}, so you are signed out here. Run \`agentbus open\` for a new sign-in link.`} />
+          </Notice>
+        )}
         <p>It stops working now, with every key below it.</p>
         <p>This cannot be undone: make a new key instead.</p>
       </>
     }
-    warn={endsMe(k, me) ? <WithCode text={`This cockpit is signed in with ${me?.id === k.id ? 'this key' : 'a key below it'}. Removing it signs you out here. Run \`agentbus open\` for a new sign-in link.`} /> : undefined}
     action="Remove"
     busyAction="Removing…"
     onConfirm={async () => {
@@ -438,6 +495,34 @@ const RevokeDialog: React.FC<{
         await api.revoke(k.id);
       } finally {
         // Read after a failure too: another may have revoked it first.
+        onDone();
+      }
+    }}
+    onClose={onClose}
+  />
+);
+
+// Ends one sign-in, after it has said what that does.
+const SignOutDialog: React.FC<{
+  s: KeySignIn;
+  // Given for this browser's own.
+  onSignOut?: () => Promise<void> | void;
+  api: Pick<ApiKeysApi, 'endSignIn'>;
+  onDone: () => void;
+  onClose: () => void;
+}> = ({ s, onSignOut, api, onDone, onClose }) => (
+  <ConfirmDialog
+    className="key-signout-ask"
+    title={`Sign out ${s.label}?`}
+    line={`${onSignOut ? 'This' : 'That'} browser is signed out now. Its key, and all made with it, stay. To bring it back, sign in there again.`}
+    action="Sign out"
+    busyAction="Signing out…"
+    onConfirm={async () => {
+      if (onSignOut) return onSignOut();
+      try {
+        await api.endSignIn(s.key, s.id);
+      } finally {
+        // Read after a failure too: another may have ended it first.
         onDone();
       }
     }}
@@ -493,12 +578,9 @@ export const NewKeyDialog: React.FC<{ api: ApiKeysApi; onSent: () => void; onClo
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
-    // What it inherits: the key this cockpit acts with, a sign-in's above it.
-    Promise.all([api.me(), api.list()]).then(
-      ([me, all]) => {
-        if (!alive.current) return;
-        setAbove(me.signin && me.made_by ? all.find((x) => x.id === me.made_by) ?? me : me);
-      },
+    // What it inherits: the key this cockpit acts with.
+    api.me().then(
+      (me) => alive.current && setAbove(me),
       () => undefined,
     );
     return () => {
@@ -664,12 +746,11 @@ export function useAgentKey(api: ApiKeysApi | undefined, keyId: string | undefin
     };
   }, [api, again]);
   const k = keyId ? all?.find((x) => x.id === keyId) : undefined;
-  const aboveId = keyId ? k?.made_by : me ? actsAs(me) : undefined;
   return {
     offered,
     read: !!all,
     k,
-    above: all?.find((x) => x.id === aboveId)?.name ?? (!keyId && me && !me.signin ? me.name : undefined),
+    above: keyId ? all?.find((x) => x.id === k?.made_by)?.name : me?.name,
     error,
     again,
     setKey: (now) => setAll((l) => l?.map((x) => (x.id === now.id ? now : x)) ?? null),

@@ -93,7 +93,7 @@ function ownPageShown(page: string, d: DataSource): boolean {
   if (page === 'machines') return !!(d.readRunners || d.listRunners);
   if (page === 'agents') return !!d.listAgents;
   if (page === 'models') return !!(d.listSecrets && d.putSecret && d.removeSecret);
-  if (page === 'keys') return !!(d.takesKeyPolicy && d.listApiKeys && d.ownApiKey && d.createApiKey && d.updateApiKey && d.apiKeyMade && d.revokeApiKey);
+  if (page === 'keys') return !!(d.takesKeyPolicy && d.listApiKeys && d.ownApiKey && d.createApiKey && d.updateApiKey && d.apiKeyMade && d.revokeApiKey && d.listKeySignIns && d.endKeySignIn);
   if (page === 'automations') return !!d.automations;
   if (page === 'integrations' || page === 'packages') return !!d.integrations;
   if (page === 'tokens') return !!(d.integrations && d.listSecrets && d.putSecret && d.removeSecret);
@@ -370,7 +370,7 @@ interface AppProps {
   dataSource?: DataSource;
   // Where the data comes from, shown at the foot of the Agents column.
   sourceLabel?: string;
-  onDisconnect?: () => void;
+  onDisconnect?: () => Promise<void> | void;
   disconnectLabel?: string;
   // The service's turn queue, when it keeps one: the live turn list that
   // feeds the sessions overview, and stopping a queued or running turn.
@@ -815,7 +815,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   );
 
   // The next try of a failed read of the turns, by session. None starts once
-  // the app is gone (Disconnect), nor does a read that waited for another.
+  // the app is gone (Sign out), nor does a read that waited for another.
   const turnsRetry = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const mounted = useRef(false);
   useEffect(() => {
@@ -1562,7 +1562,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   }, [dataSource]);
   const keysApi = useMemo<ApiKeysApi | undefined>(() => {
     const d = dataSource;
-    if (!d.takesKeyPolicy || !d.listApiKeys || !d.ownApiKey || !d.createApiKey || !d.updateApiKey || !d.apiKeyMade || !d.revokeApiKey) return undefined;
+    if (!d.takesKeyPolicy || !d.listApiKeys || !d.ownApiKey || !d.createApiKey || !d.updateApiKey || !d.apiKeyMade || !d.revokeApiKey || !d.listKeySignIns || !d.endKeySignIn) return undefined;
     // Costs only where the service sums them (GET /api/v0/costs).
     const sums = d.takesCosts && d.listCosts ? d.takesCosts().catch(() => false) : Promise.resolve(false);
     return {
@@ -1573,6 +1573,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       update: (id, version, policy) => d.updateApiKey!(id, version, policy),
       made: (id) => d.apiKeyMade!(id),
       revoke: (id) => d.revokeApiKey!(id),
+      signIns: (id) => d.listKeySignIns!(id),
+      endSignIn: (id, signIn) => d.endKeySignIn!(id, signIn),
       costs: d.listCosts ? async (by, from) => ((await sums) ? d.listCosts!(by, from) : []) : undefined,
     };
   }, [dataSource]);

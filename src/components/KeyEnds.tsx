@@ -71,6 +71,12 @@ const KeyEnds: React.FC<{ id: string; of: KeyMade; agent?: boolean; onOpenTurn?:
             <span>{others.join('; ') || 'Nothing below it.'}</span>
           </>
         )}
+        {ends.signins > 0 && (
+          <>
+            <span>Signs out</span>
+            <span>{count(ends.signins, 'browser', 'browsers')}</span>
+          </>
+        )}
         {/* The service names a turn by the person's key it came from, never by
             an agent's: that none is listed says nothing of an agent's. */}
         {(turns.length > 0 || !agent) && (

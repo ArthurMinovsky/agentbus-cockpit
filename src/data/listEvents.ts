@@ -21,9 +21,10 @@ import { steerNotes } from './steer';
 // by a timer alone, while the stream that keeps it current is down.
 // automations: what the Automations page lists, with when each starts next and
 // its runs. run: the steps of a run open there. ends: what ends with a key, and
-// the turns that go on, in the confirm that ends one.
-export type ListName = 'turns' | 'ons' | 'sent' | 'runners' | 'busy' | 'sessions' | 'automations' | 'run' | 'ends';
-const ALL: readonly ListName[] = ['turns', 'ons', 'sent', 'runners', 'busy', 'automations', 'run', 'ends'];
+// the turns that go on, in the confirm that ends one. signins: the cockpit
+// sign-ins under each key.
+export type ListName = 'turns' | 'ons' | 'sent' | 'runners' | 'busy' | 'sessions' | 'automations' | 'run' | 'ends' | 'signins';
+const ALL: readonly ListName[] = ['turns', 'ons', 'sent', 'runners', 'busy', 'automations', 'run', 'ends', 'signins'];
 
 // What the Machines page needs besides (tellsMachines). Each is only a reason
 // to read the machines again: join.name on the first two is the asker's own
@@ -55,6 +56,10 @@ const LISTS: Readonly<Record<string, readonly ListName[]>> = {
   'key.revoked': ['automations', 'ends'],
   // An agent's own too: it is made with the agent.
   'key.created': ['ends'],
+  // A browser signed in, or was signed out. A sign-in that ends with its key has
+  // no event of its own.
+  'signin.created': ['signins', 'ends'],
+  'signin.ended': ['signins', 'ends'],
   'automation.removed': ['automations', 'ends'],
   'automation.run.started': ['automations', 'run'],
   'automation.run.ended': ['automations', 'run'],

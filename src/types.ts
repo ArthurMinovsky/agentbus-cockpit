@@ -6,7 +6,7 @@ import type { TurnState } from './data/turnState';
 import type { MessageState, Sent } from './data/steer';
 import type { AutomationsApi } from './data/automations';
 import type { IntegrationsApi, SavedFor } from './data/integrations';
-import type { ApiKey, CostRow, KeyMade, KeyPolicy, KeyRequest, MadeKey } from './data/apiKeys';
+import type { ApiKey, CostRow, KeyMade, KeyPolicy, KeyRequest, KeySignIn, MadeKey } from './data/apiKeys';
 import type { AgentCreate, AgentPackage, CatalogPackage, MadeFrom, PackageSummary } from './data/packages';
 export interface Usage {
   input_tokens: number;
@@ -944,6 +944,8 @@ export interface SecretSetter {
   kind: string;
   key_id?: string;
   key_name?: string;
+  // The id of the cockpit sign-in of that key it was done through.
+  signin?: string;
   agent?: string;
   session?: string;
   turn?: string;
@@ -960,7 +962,7 @@ export interface SecretStatus {
   unusable?: boolean;
   set_at?: string;
   // Who set it (the API's By): kind person, through a key (key_id,
-  // key_name), or agent, a Direct agent's turn (agent, session, turn).
+  // key_name, and signin in the cockpit), or agent, a Direct agent's turn (agent, session, turn).
   set_by?: SecretSetter;
   source?: string;
   // Sent back in If-Match to replace or remove it.
@@ -1143,6 +1145,9 @@ export interface DataSource {
   updateApiKey?(id: string, version: number, policy: KeyPolicy): Promise<ApiKey>;
   apiKeyMade?(id: string): Promise<KeyMade>;
   revokeApiKey?(id: string): Promise<void>;
+  // A key's cockpit sign-ins, and the end of one.
+  listKeySignIns?(id: string): Promise<KeySignIn[]>;
+  endKeySignIn?(id: string, signIn: string): Promise<void>;
   listCosts?(by: 'acting_key' | 'starting_key' | 'agent', from: string): Promise<CostRow[]>;
   // GET /api/v0/settings: when control's settings database was made.
   getSettings?(): Promise<{ created?: string }>;

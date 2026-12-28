@@ -2,13 +2,13 @@
 import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cockpit } from '../Cockpit';
-import { KEY_REVOKED } from '../data/connection';
+import { SIGN_IN_ENDED } from '../data/connection';
 import { TurnsClient } from '../data/jobs';
 import { POLL_MS, useQueue } from '../data/useJobs';
 import { HIDDEN_POLL_MS } from '../data/useHiddenTurnWatch';
 import { STREAM_HIDDEN_MS } from '../data/useTabShown';
 import { TURN_END_POLL_MS } from '../App';
-import { click, ev, flush, render, unmountAll } from './helpers';
+import { click, ev, flush, render, unmountAll, useKeyItself } from './helpers';
 
 const ADDR = 'http://127.0.0.1:8787';
 const TOKEN = 'tok-live-99';
@@ -90,6 +90,8 @@ async function submit(container: HTMLElement) {
   await act(async () => {
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
+  for (let i = 0; i < 6; i++) await flush();
+  await useKeyItself(container);
   for (let i = 0; i < 6; i++) await flush();
 }
 
@@ -255,9 +257,9 @@ describe('Revoked API key mid-session (#99)', () => {
     });
     for (let i = 0; i < 6; i++) await flush();
 
-    // Connect screen is shown with KEY_REVOKED and no "Disconnected · reconnecting…" status.
+    // Connect screen is shown with SIGN_IN_ENDED and no "Disconnected · reconnecting…" status.
     expect(r.container.querySelector('form.connect')).not.toBeNull();
-    expect(r.container.querySelector('.connect-error')?.textContent).toBe(KEY_REVOKED.replace(/`/g, ''));
+    expect(r.container.querySelector('.connect-error')?.textContent).toBe(SIGN_IN_ENDED.replace(/`/g, ''));
     expect(r.container.querySelector('.connect-error code')?.textContent).toBe('agentbus open');
     expect(r.container.textContent).not.toContain('Disconnected · reconnecting…');
     expect(sessionStorage.getItem('agentbus.token')).toBeNull();
@@ -350,7 +352,7 @@ describe('Revoked API key mid-session (#99)', () => {
 
     expect(r.container.querySelectorAll('form.connect')).toHaveLength(1);
     expect(r.container.querySelectorAll('.connect-error')).toHaveLength(1);
-    expect(r.container.querySelector('.connect-error')?.textContent).toBe(KEY_REVOKED.replace(/`/g, ''));
+    expect(r.container.querySelector('.connect-error')?.textContent).toBe(SIGN_IN_ENDED.replace(/`/g, ''));
     expect(sessionStorage.getItem('agentbus.token')).toBeNull();
 
     const countAfterBoth401 = calls.length;
@@ -402,7 +404,7 @@ describe('Revoked API key mid-session (#99)', () => {
     for (let i = 0; i < 6; i++) await flush();
 
     expect(r.container.querySelector('form.connect')).not.toBeNull();
-    expect(r.container.querySelector('.connect-error')?.textContent).toBe(KEY_REVOKED.replace(/`/g, ''));
+    expect(r.container.querySelector('.connect-error')?.textContent).toBe(SIGN_IN_ENDED.replace(/`/g, ''));
     expect(sessionStorage.getItem('agentbus.token')).toBeNull();
 
     const countAfter = calls.length;
@@ -460,7 +462,7 @@ describe('Revoked API key mid-session (#99)', () => {
     for (let i = 0; i < 6; i++) await flush();
 
     expect(r.container.querySelector('form.connect')).not.toBeNull();
-    expect(r.container.querySelector('.connect-error')?.textContent).toBe(KEY_REVOKED.replace(/`/g, ''));
+    expect(r.container.querySelector('.connect-error')?.textContent).toBe(SIGN_IN_ENDED.replace(/`/g, ''));
     expect(sessionStorage.getItem('agentbus.token')).toBeNull();
 
     const countAfter = calls.length;
@@ -472,7 +474,7 @@ describe('Revoked API key mid-session (#99)', () => {
     r.unmount();
   });
 
-  it('a late 401 after manual Disconnect does not show the revoked-key error', async () => {
+  it('a late 401 after Sign out does not show the revoked-key error', async () => {
     vi.useFakeTimers();
     let holdQueue = false;
     let resolveQueue: ((res: Response) => void) | null = null;
@@ -489,6 +491,7 @@ describe('Revoked API key mid-session (#99)', () => {
         if (url.pathname === '/api/v0/events') return Promise.resolve(controlledStream(init?.signal).response);
         if (url.pathname === '/api/v0/turns') return Promise.resolve(json({ store: 'st_1', seq: 5, turns: [], next_before: null }));
         if (url.pathname === '/api/v0/ons') return Promise.resolve(json({ ons: [] }));
+        if (url.pathname === '/api/v0/keys/me') return Promise.resolve(json({ id: 'key_00000000000000aa', name: 'first key' }));
         return Promise.resolve(json({}, 404));
       })
     );
@@ -505,8 +508,9 @@ describe('Revoked API key mid-session (#99)', () => {
     await flush();
     expect(resolveQueue).not.toBeNull();
 
-    // User manually disconnects while the queue poll is still in flight.
+    // The person signs out while the queue poll is still in flight.
     await click(r.container.querySelector('button.disconnect'));
+    await flush();
     expect(r.container.querySelector('form.connect')).not.toBeNull();
     expect(r.container.querySelector('.connect-error')).toBeNull();
 

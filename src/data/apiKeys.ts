@@ -1,5 +1,6 @@
-// AgentBus's own keys (/api/v0/keys, 0.7.3): the person's API keys, the
-// cockpit's sign-ins and each agent's own key, in one tree by made_by. A key's
+// AgentBus's own keys (/api/v0/keys, 0.7.3): the person's API keys and each
+// agent's own key, in one tree by made_by. A cockpit sign-in is no key: it is a
+// login of one (KeySignIn, 0.7.7), which a browser holds. A key's
 // lines narrow the key above it: a request passes only what the key and every
 // key above it allow. allow absent keeps everything above; allow [] keeps
 // nothing. Lines change with PATCH and the version read.
@@ -43,10 +44,23 @@ export interface ApiKey {
   agent?: string;
   // The agent's turn that asked for it.
   by_turn?: string;
-  // A cockpit sign-in: it holds the key above it in a browser.
-  signin?: boolean;
+  // On GET /api/v0/keys/me alone: the sign-in the call came through. Absent
+  // when the cockpit holds the key itself.
+  signin?: KeySignIn;
   // On the reply to a change: what in its lines matches nothing now.
   warnings?: string[];
+}
+
+// A cockpit sign-in of a key: a browser that holds a token of its own in place
+// of the key's value. It has no lines and owns nothing. Never its token.
+export interface KeySignIn {
+  id: string;
+  // The key it is a sign-in of.
+  key: string;
+  // The browser and the day, such as "cockpit, Chrome, Dec 9".
+  label: string;
+  created?: string;
+  last_used?: string;
 }
 
 // POST /api/v0/keys: a name, and lines if wanted.
@@ -77,9 +91,10 @@ export interface MadeOn {
 }
 
 // GET /api/v0/keys/{id}/made: what a revoke ends, and apart from it what goes on.
-// automations are names; a service before 0.7.6 does not send them.
+// automations are names; a service before 0.7.6 does not send them. signins
+// counts the browsers signed out with it.
 export interface KeyMade {
-  ends: { keys: ApiKey[]; agents: { id: string; name: string; key_id: string }[]; automations?: string[]; ons: MadeOn[] };
+  ends: { keys: ApiKey[]; agents: { id: string; name: string; key_id: string }[]; automations?: string[]; ons: MadeOn[]; signins: number };
   goes_on: { turns: OpenTurn[]; ons: MadeOn[] };
 }
 
@@ -119,6 +134,9 @@ export interface ApiKeysApi {
   update: (id: string, version: number, policy: KeyPolicy) => Promise<ApiKey>;
   made: (id: string) => Promise<KeyMade>;
   revoke: (id: string) => Promise<void>;
+  // A key's sign-ins, and the end of one: for the key itself or one above it.
+  signIns: (id: string) => Promise<KeySignIn[]>;
+  endSignIn: (id: string, signIn: string) => Promise<void>;
   // The last 7 days' cost by the key a turn acted with (an agent's) and by the
   // key that started the work (the person's). Absent: a service without costs.
   costs?: (by: 'acting_key' | 'starting_key', from: string) => Promise<CostRow[]>;
@@ -144,11 +162,12 @@ export function apiKeysOf(data: unknown): ApiKey[] {
   return rows.filter((k): k is ApiKey => isObject(k) && typeof k.id === 'string' && typeof k.name === 'string');
 }
 
-// The key a key made from a sign-in acts with: the sign-in holds the key above.
-export const actsAs = (k: ApiKey) => (k.signin && k.made_by ? k.made_by : k.id);
+// Whether the key me may end k, and k's sign-ins: k is me, or below it. Any
+// other is refused.
+export const mayEnd = (k: ApiKey, me: string | undefined) => !!me && (k.id === me || (k.inherits ?? []).includes(me));
 
-// Whether revoking k ends this cockpit's sign-in: k is the key it calls with,
-// or one above it.
+// Whether revoking k signs this cockpit out: k is the key it calls with, or one
+// above it.
 export const endsMe = (k: ApiKey, me: ApiKey | null) => !!me && (me.id === k.id || (me.inherits ?? []).includes(k.id));
 
 // The keys as a tree, by made_by: each with the keys made from it. A key whose

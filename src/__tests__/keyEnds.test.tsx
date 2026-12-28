@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { SETTLE_MS } from '../data/listEvents';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { click, flushTurns, render, unmountAll } from './helpers';
+import { click, factsOf, flushTurns, render, unmountAll } from './helpers';
 
 const KEY = 'key_00000000000000aa';
 const OTHER = 'key_00000000000000bb';
@@ -30,6 +30,8 @@ function service(keyIs: object, kinds = KINDS) {
   // Every read of what ends, oldest first, until it is answered.
   const waiting: ((r: Response) => void)[] = [];
   const deleted: string[] = [];
+  // The browsers signed in with KEY.
+  const signins: object[] = [];
   const read: string[] = [];
   let openapi: Promise<void> | undefined;
   let seq = 1;
@@ -50,6 +52,7 @@ function service(keyIs: object, kinds = KINDS) {
     if (path === '/sessions') return json({ store: 'st', seq: 1, sessions: [] });
     if (path === '/events') return new Response(new ReadableStream({ start: (c) => void streams.push(c) }));
     if (path === '/agents') return json({ agents: [AGENT] });
+    if (path.endsWith('/signins')) return json({ signins });
     if (path === '/keys/me') return json({ id: OTHER, name: 'me', policy: {} });
     if (path === '/keys') return json({ keys: [{ id: KEY, name: 'ci', policy: {}, version: 1, inherits: [], ...keyIs }] });
     if (path.endsWith('/made')) return new Promise<Response>((answer) => waiting.push(answer));
@@ -57,6 +60,7 @@ function service(keyIs: object, kinds = KINDS) {
   });
   return {
     waiting,
+    signins,
     deleted,
     read,
     holdOpenapi: (p: Promise<void>) => void (openapi = p),
@@ -93,6 +97,21 @@ it('the API keys page polls no sessions, with a service that tells of no lists e
     await flushTurns();
   }
   expect(s.read.filter((p) => p === '/sessions').length).toBe(before);
+});
+
+it("a key's sign-ins follow the events: one made and one ended elsewhere", async () => {
+  const s = service({ inherits: [OTHER] });
+  window.history.replaceState(null, '', '/keys');
+  const { container: c } = await render(<App dataSource={new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 't' })} />);
+  await flushTurns();
+  const shown = () => [...c.querySelectorAll('[data-signin] .row-name')].map((x) => x.textContent);
+  expect(shown()).toEqual([]);
+  s.signins.push({ id: 'si_00000000000000e1', key: KEY, label: 'cockpit, Chrome, Dec 28' });
+  await s.send('signin.created', { key_id: KEY });
+  expect(shown()).toEqual(['cockpit, Chrome, Dec 28']);
+  s.signins.pop();
+  await s.send('signin.ended', { key_id: KEY });
+  expect(shown()).toEqual([]);
 });
 
 describe.each(DIALOGS)('Remove on %s', (what, at, row, gone) => {
@@ -170,11 +189,24 @@ describe.each(DIALOGS)('Remove on %s', (what, at, row, gone) => {
     expect(s.waiting.length).toBe(1);
   });
 
-  it.each(['on.registered', 'on.removed', 'key.created', 'key.revoked', 'turn.asked', 'turn.ended'])('reads again after %s', async (kind) => {
+  it.each(['on.registered', 'on.removed', 'key.created', 'key.revoked', 'signin.created', 'signin.ended', 'turn.asked', 'turn.ended'])('reads again after %s', async (kind) => {
     const { s } = await open();
     await s.answer(json(made()));
     await s.send(kind);
     expect(s.waiting.length).toBe(1);
+  });
+
+  it('says how many browsers are signed out with it, and nothing where none is', async () => {
+    const { s, box } = await open();
+    const out = () => factsOf(box()).get('Signs out')?.textContent;
+    await s.answer(json(made({ signins: 0 })));
+    expect(out()).toBeUndefined();
+    await s.send('signin.created');
+    await s.answer(json(made({ signins: 1 })));
+    expect(out()).toBe('1 browser');
+    await s.send('signin.created');
+    await s.answer(json(made({ signins: 2 })));
+    expect(out()).toBe('2 browsers');
   });
 
   it('says each thing that ends once, with no start of an automation beside it', async () => {

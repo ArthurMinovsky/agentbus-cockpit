@@ -6,7 +6,7 @@ import { saysMachine } from './machines';
 import { sessionAgentBody, takesSessionAgent } from './sessionAgent';
 import { type AutomationsApi, automationsApi, hasAutomations } from './automations';
 import { type Ask, hasIntegrations, IntegrationsApi, integrationsApi } from './integrations';
-import { ApiKey, apiKeysOf, CostRow, KeyMade, KeyPolicy, KeyRequest, MadeKey, takesCosts, takesKeyPolicy } from './apiKeys';
+import { ApiKey, apiKeysOf, CostRow, KeyMade, KeyPolicy, KeyRequest, KeySignIn, MadeKey, takesCosts, takesKeyPolicy } from './apiKeys';
 import { AgentCreate, AgentPackage, CatalogPackage, catalogOf, packageOf, packagesOf, PackageSummary } from './packages';
 import { opensOwnWorkspace, sessionStartBody } from './sessionStart';
 import {
@@ -791,7 +791,7 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw statusError(await apiError(res), res.status);
     const d = (await res.json()) as Partial<KeyMade>;
     return {
-      ends: { keys: apiKeysOf(d.ends), agents: d.ends?.agents ?? [], automations: d.ends?.automations, ons: d.ends?.ons ?? [] },
+      ends: { keys: apiKeysOf(d.ends), agents: d.ends?.agents ?? [], automations: d.ends?.automations, ons: d.ends?.ons ?? [], signins: d.ends?.signins ?? 0 },
       goes_on: { turns: d.goes_on?.turns ?? [], ons: d.goes_on?.ons ?? [] },
     };
   }
@@ -800,6 +800,20 @@ export class LiveDataSource implements DataSource {
   // the next use; running turns finish.
   async revokeApiKey(id: string): Promise<void> {
     const res = await this.request(`${this.baseUrl}/api/v0/keys/${encodeURIComponent(id)}`, { method: 'DELETE', headers: this.headers() });
+    if (!res.ok) throw statusError(await apiError(res), res.status);
+  }
+
+  // GET /api/v0/keys/<id>/signins: its cockpit sign-ins not ended, never a token.
+  async listKeySignIns(id: string): Promise<KeySignIn[]> {
+    const res = await this.request(`${this.baseUrl}/api/v0/keys/${encodeURIComponent(id)}/signins`, { headers: this.headers() });
+    if (!res.ok) throw statusError(await apiError(res), res.status);
+    return ((await res.json()) as { signins?: KeySignIn[] }).signins ?? [];
+  }
+
+  // DELETE /api/v0/keys/<id>/signins/<signin>: 204. That browser is signed out;
+  // the key and all it made go on.
+  async endKeySignIn(id: string, signIn: string): Promise<void> {
+    const res = await this.request(`${this.baseUrl}/api/v0/keys/${encodeURIComponent(id)}/signins/${encodeURIComponent(signIn)}`, { method: 'DELETE', headers: this.headers() });
     if (!res.ok) throw statusError(await apiError(res), res.status);
   }
 

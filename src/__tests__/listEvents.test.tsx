@@ -569,6 +569,10 @@ describe('the table', () => {
     expect(PAGE_KINDS).toEqual(['runner.asked', 'runner.declined', 'runner.back']);
   });
 
+  it("a browser signed in or out changes its key's sign-ins, and what ends with that key", () => {
+    for (const kind of ['signin.created', 'signin.ended']) expect(listsOf({ kind } as CockpitEvent), kind).toEqual(['signins', 'ends']);
+  });
+
   it('turn.taken changes the turns, the sent messages and the busy counts, and no control needs to name it', () => {
     expect(listsOf({ kind: 'turn.taken' } as CockpitEvent)).toEqual(['turns', 'sent', 'busy', 'ends']);
     expect(tellsLists(describing([...OLD_KINDS, ...NEW_KINDS]))).toBe(true);
