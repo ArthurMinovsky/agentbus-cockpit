@@ -508,6 +508,8 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
    machine then go to a second line together. */
 .strip:has(.mach) { flex-wrap: wrap; row-gap: 0.5rem; }
 .strip:has(.mach) > .places { flex: 1 1 auto; }
+/* A turn's facts share the panel's whole width: what is left over goes to each alike. */
+.strip.full > div, .strip.full > .places > div { flex: 1 1 auto; }
 .places > .fold b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Every turn tab opens with one summary line in one style. */
