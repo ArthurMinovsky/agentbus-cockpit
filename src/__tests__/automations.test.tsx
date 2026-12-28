@@ -241,6 +241,8 @@ describe('what is set up, and when each starts next', () => {
     service();
     const c = await open();
     await pick(c);
+    // The file shows as YAML once the page has loaded its writer.
+    await act(async () => void (await import('yaml')));
     const p = pane(c)!;
     expect(p.querySelector('.info-text')!.textContent).toContain('The Steward files issues.');
     expect(fact(p, 'Next start')!.textContent).toBe(formatWhen(DUE));
