@@ -53,7 +53,7 @@ const LISTS: Readonly<Record<string, readonly ListName[]>> = {
   'automation.added': ['automations', 'ends'],
   // What starts one ends with its key, or one above it. A key that may not read
   // the ons hears no on.removed of it.
-  'key.revoked': ['automations', 'ends'],
+  'key.revoked': ['automations', 'ends', 'signins'],
   // An agent's own too: it is made with the agent.
   'key.created': ['ends'],
   // A browser signed in, or was signed out. A sign-in that ends with its key has

@@ -308,7 +308,7 @@ export async function signInWithKey(c: Connection, pageOrigin: string): Promise<
       }
       const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
       if (res.status === 401) return { error: TOKEN_REFUSED };
-      if (res.status === 403) return { cannot: 'This key may not make a sign-in.' };
+      if (res.status === 403) return { cannot: refusalWords(body) ?? 'This key may not make a sign-in.' };
       if (!res.ok) return { error: refusalWords(body) ?? `AgentBus at ${c.address} answered ${res.status}.` };
       if (typeof body?.code !== 'string' || !body.code) return { error: `${c.address} did not answer like AgentBus.` };
       const got = await exchange(c.address, body.code, signal);

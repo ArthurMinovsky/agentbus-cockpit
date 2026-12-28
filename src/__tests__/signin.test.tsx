@@ -294,7 +294,7 @@ describe('a pasted key', () => {
     expect(s.calls.some((x) => x.url.includes(KEY) || x.url.includes(TOKEN) || x.url.includes(CODE))).toBe(false);
   });
 
-  it('that may not make a code says so, and is kept only when the person says', async () => {
+  it('that may not make a code says so in the words of the service, and is kept only when the person says', async () => {
     const words = 'The key ci may not newSignInCode: key_00000000000000bb forbids it.';
     const s = keyService((_m, p) => (p === '/api/v0/signin/codes' ? json({ error: words, rule: 'key_00000000000000bb forbid permissions' }, 403) : undefined));
     const { container: c } = await render(<Cockpit />);
@@ -302,7 +302,7 @@ describe('a pasted key', () => {
     expect(c.querySelector('form.connect')).not.toBeNull();
     expect(kept()).toBeNull();
     expect(c.querySelector('.connect-cannot')?.textContent).toBe(
-      `This key may not make a sign-in. You can use the key itself: this tab then keeps it until you sign out or close the tab.`,
+      `${words} The line: key_00000000000000bb forbid permissions. You can use the key itself: this tab then keeps it until you sign out or close the tab.`,
     );
     await click(c.querySelector('.connect-keep'));
     await settle();

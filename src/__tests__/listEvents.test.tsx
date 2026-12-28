@@ -571,6 +571,8 @@ describe('the table', () => {
 
   it("a browser signed in or out changes its key's sign-ins, and what ends with that key", () => {
     for (const kind of ['signin.created', 'signin.ended']) expect(listsOf({ kind } as CockpitEvent), kind).toEqual(['signins', 'ends']);
+    // A sign-in that ends with its key has no event of its own.
+    expect(listsOf({ kind: 'key.revoked' } as CockpitEvent)).toContain('signins');
   });
 
   it('turn.taken changes the turns, the sent messages and the busy counts, and no control needs to name it', () => {
