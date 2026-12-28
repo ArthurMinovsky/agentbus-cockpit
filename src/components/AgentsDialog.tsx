@@ -660,7 +660,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   const fromHelp = editing ? undefined : AGENT_HELP.from;
   // Access, and what is wrong with it. One access is no choice, so only a fault shows.
   const offers = accessesOf(harness).filter((x) => !x.disabled || x.kind === form?.access);
-  const signIn = form && usesOwnLogin(access) ? signInFault(form.harness, hName, machines) : null;
+  // Advice about the person's CLI does not apply to a separate home.
+  const signIn = form && form.home === "person" && usesOwnLogin(access) ? signInFault(form.harness, hName, machines) : null;
   const keyVendor = openRouter ? "openrouter" : apiKey ? access?.key_name : undefined;
   const stored = secrets?.find((x) => keyVendor && x.name === modelSecret(keyVendor));
   const noKey = !!secrets && !!keyVendor && !(stored?.set && !stored.unusable);

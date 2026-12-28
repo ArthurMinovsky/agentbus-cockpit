@@ -53,6 +53,7 @@ import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
 import { listsOf, StreamWish, useListFeed, useListRead } from './data/listEvents';
 import { machineName, manyMachines } from './data/machines';
+import { agentHome } from './data/agentHome';
 import { useQueue } from './data/useJobs';
 import { useCommands } from './data/commands';
 import { addRun } from './data/shell';
@@ -1456,13 +1457,16 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     [dataSource]
   );
   // The runners, with the machines that wait to join.
-  const runners = useRunners(loadRunners, feed, page === 'machines');
+  const watchHomes = page === 'agents' && savedAgents?.some((a) => agentHome(a) === 'agent');
+  const runners = useRunners(loadRunners, feed, page === 'machines', watchHomes);
+  // Keep the last list for machine names, but a failed read cannot confirm a sign-in.
+  const loginMachines = runners.error === null ? runners.runners : undefined;
   const nameOfMachine = useCallback((id: string) => machineName(id, runners.runners), [runners.runners]);
   // Not before the list is read, or failed to be: a map with one machine names none.
   const severalMachines = (runners.runners !== undefined || runners.error !== null) && manyMachines(runners.runners, tree.machines);
   const firstStep =
     canStart && allSessions
-      ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, runners.runners)
+      ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, loginMachines)
       : null;
   // The folders the runners own, by reference: a turn built from a snapshot
   // on another machine names its folder by reference, and this gives its
@@ -1489,10 +1493,13 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     };
   }, [dataSource, foldersFor]);
   const pathOfFolder = useMemo(() => (picking ? folderPaths(allSessions ?? [], folders) : undefined), [picking, allSessions, folders]);
+  const machineHomes = page === 'machines' && !!runners.runners?.some((r) => r.logins?.length);
   useEffect(() => {
     // API keys names each agent's key by its agent, Models who uses a key, and
-    // Automations whose key one belongs to.
-    if (!dataSource.listAgents || agentsDialog !== null || (page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models' && page !== 'automations')) return;
+    // Automations whose key one belongs to. Machines needs the names only
+    // when a report lists agent homes.
+    if (!dataSource.listAgents || agentsDialog !== null) return;
+    if (!machineHomes && page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models' && page !== 'automations') return;
     let active = true;
     dataSource.listAgents().then(
       (list) => {
@@ -1505,7 +1512,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     return () => {
       active = false;
     };
-  }, [dataSource, agentsDialog, agentsKey, page, agentsChanges]);
+  }, [dataSource, agentsDialog, agentsKey, page, agentsChanges, machineHomes]);
   // Read with the agents, so the secrets (each agent's key-set) are read at
   // the same moment; when an agent's form opens, also on Packages; and after a key
   // typed in it was saved or refused, so no older read undoes it.
@@ -1630,7 +1637,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const openSignIn = nav.machines || nav.models ? (a: SavedAgent) => signInPage(a)?.() : undefined;
 
   // The status of the session's agent, beside its name.
-  const agentStatus = (a: SavedAgent) => <AgentStatus agent={a} signIn={signInOf(a, secrets, runners.runners)} onOpen={openSignIn && (() => openSignIn(a))} />;
+  const agentStatus = (a: SavedAgent) => <AgentStatus agent={a} signIn={signInOf(a, secrets, loginMachines)} onOpen={openSignIn && (() => openSignIn(a))} />;
   const runnerActions = useMemo(() => {
     const d = dataSource;
     if (!d.approveMachine || !d.refuseMachine || !d.removeRunner) return undefined;
@@ -2456,7 +2463,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     feed,
     subscriptions: subs,
     secrets,
-    machines: runners.runners,
+    machines: loginMachines,
     onOpenSignIn: openSignIn,
   };
   const agentsColumn = () => <AgentsColumn {...agentsProps} />;
@@ -2524,7 +2531,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   if (pageShown && page === 'agents') {
     return (
       <>
-        <AgentsPage {...agentsProps} />
+        <AgentsPage {...agentsProps} machinesError={runners.error} />
         {agentsDialogEl}
       </>
     );
@@ -2582,6 +2589,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           loadRunners
             ? {
                 runners: runners.runners,
+                agents: savedAgents,
                 error: runners.error,
                 pending: runners.pending,
                 reload: runners.reload,

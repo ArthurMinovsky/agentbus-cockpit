@@ -379,6 +379,19 @@ export interface RunnerHarness {
   reason?: string;
 }
 
+// One tool in an agent's own home. This probe ages separately from the
+// machine's CLIs. Even a home with a login file (own) may be signed out.
+export interface RunnerHomeLogin {
+  agent: string;
+  harness: string;
+  login: 'yes' | 'no' | 'unknown';
+  own?: boolean;
+  home?: string;
+  line?: string;
+  reported_at?: string;
+  reason?: string;
+}
+
 // One machine's runner, from GET /api/v0/runners: one row per machine.
 export interface RunnerInfo {
   id: string;
@@ -414,6 +427,8 @@ export interface RunnerInfo {
   os?: string;
   arch?: string;
   harnesses: RunnerHarness[];
+  // Absent before protocol 18 or when no agent homes were reported.
+  logins?: RunnerHomeLogin[];
   // Its report's folders, as GET /api/v0/folders lists them. Absent from a
   // service before machine actions.
   folders?: FolderInfo[];
