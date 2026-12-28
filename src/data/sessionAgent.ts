@@ -33,44 +33,14 @@ export function sessionAgentBody(agent: string | undefined): Record<string, stri
 export interface SessionAgent {
   // The saved agent's id; '' when the session names none (a command session).
   id: string;
-  // Its harness: shell for a command session; '' when unknown.
+  // Its harness: shell for a command session; '' when the session has no agent.
   harness: string;
 }
 
-// A turn as either shape the cockpit holds it in (Turn, or ApiTurn).
-type TurnAgent = { agent?: string; agentId?: string; agent_id?: string };
-
-// A session's own agent, read from its row.
-//
-// FALLBACK for an older service, whose row does not name the session's own
-// agent: the saved agent it started on (first_agent_id, with first_agent), else
-// the agent of its latest turn that is not a "!" line, with that turn's
-// harness; shell when every turn was a "!" line (a command session). Its row
-// never says shell: it passes over a turn with no model.
-// Remove this branch once no older service is supported.
-export function sessionAgent(row: object | undefined, turns?: readonly TurnAgent[]): SessionAgent {
+// A session's own agent, as its row says it. A row that names none has none
+// set: no turn's agent stands in for it.
+export function sessionAgent(row: object | undefined): SessionAgent {
   const r = (row ?? {}) as Record<string, unknown>;
   const str = (k: string) => (typeof r[k] === 'string' ? (r[k] as string) : '');
-  const id = str(SESSION_AGENT_API.rowAgentId);
-  const harness = str(SESSION_AGENT_API.rowHarness);
-  if (id || harness === SHELL) return { id, harness };
-  // Older service.
-  let latest: TurnAgent | undefined;
-  for (let i = (turns?.length ?? 0) - 1; i >= 0; i--) {
-    const t = turns![i];
-    if (t.agent === SHELL) continue;
-    if (t.agentId || t.agent_id || t.agent) {
-      latest = t;
-      break;
-    }
-  }
-  // The id and its harness always come from the same place.
-  const first = str('first_agent_id');
-  if (first) return { id: first, harness: str('first_agent') || harness };
-  if (latest) return { id: latest.agentId || latest.agent_id || latest.agent || '', harness: latest.agent || harness };
-  return { id: '', harness: harness || turns?.[turns.length - 1]?.agent || '' };
+  return { id: str(SESSION_AGENT_API.rowAgentId), harness: str(SESSION_AGENT_API.rowHarness) };
 }
-
-// The harness of the no-model agent that runs a command (data/tree.ts
-// SHELL_HARNESS; kept here so this file imports nothing).
-const SHELL = 'shell';

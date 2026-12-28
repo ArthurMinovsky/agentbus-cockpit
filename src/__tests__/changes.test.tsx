@@ -1306,7 +1306,7 @@ describe('Update from my folder', () => {
       getWorkspaceChanges: vi.fn(async () => preview),
       applyWorkspace: vi.fn(),
     });
-    const resumable = <T extends { id: string }>(list: T[]) => withWorkspace(list).map((s) => ({ ...s, resumable: true }));
+    const resumable = <T extends { id: string }>(list: T[]) => withWorkspace(list).map((s) => ({ ...s, resumable: true, agent_id: 'ag_cl' }));
     const r = await render(
       <App
         dataSource={{

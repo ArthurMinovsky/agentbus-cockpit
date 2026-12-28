@@ -2340,8 +2340,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const harnessOfRef = (ref: string) => savedAgents?.find((a) => a.id === ref)?.harness ?? ref;
   // Agents offered as reviewer, one of a different vendor than the agent that
   // did the work first, which becomes the default.
-  const author = sessionAgent(shown?.session, turns);
-  const authorHarness = author.harness || harnessOfRef(author.id);
+  const authorHarness = own.harness || harnessOfRef(own.id);
   const reviewOptions = [...(savedAgents ?? [])].sort(
     (a, b) => Number(a.harness === authorHarness) - Number(b.harness === authorHarness)
   );
@@ -2354,7 +2353,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const reviewTurn = (agentId: string) => {
     if (!previewSession) return;
     const reviewer = savedAgents?.find((a) => a.id === agentId);
-    setPrefill({ session: previewSession, text: reviewRequest(reviewer, author.id) });
+    setPrefill({ session: previewSession, text: reviewRequest(reviewer, own.id) });
   };
   // Fills the message box with the goal-only merge request (Merge put both
   // sides in the files; the agent finds them), and switches the picker beside
@@ -2892,8 +2891,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         session={sessionView}
         sessionCostUsd={sessionView?.cost_usd}
         sessionCostComplete={sessionView?.cost_complete}
-        agentName={nameOf(author.id || sessionView?.agent)}
-        agentTip={tipOf(author.id)}
+        agentName={nameOf(own.id || sessionView?.agent)}
+        agentTip={tipOf(own.id)}
         machineName={nameOfMachine}
         callId={selectedCallId}
         onLevel={(l) => (l === 'session' ? selectSessionLevel() : setLevel(l))}

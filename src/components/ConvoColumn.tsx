@@ -1526,10 +1526,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   };
   stopRef.current = stop;
 
-  // The session's one agent (0.6.14): the saved agent its first turn named,
-  // else its latest turn's, else the one a new session was started on. A
-  // message names it only while the session has no turn yet; after that the
-  // service runs every message on the session's agent.
   // The breadcrumb's parts (data/breadcrumb.ts), walked once per change of
   // the session or the list it is read from; never a request.
   const crumbs = useMemo(
@@ -1538,9 +1534,11 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   );
   // The session's own agent, from its row (data/sessionAgent.ts). A message
   // names the agent only while the session has none yet.
-  const own = sessionAgent(session, session.turnsList).id;
+  const { id: own, harness: rowHarness } = sessionAgent(session);
   const ownAgent = own || defaultAgent || '';
   const firstMessageAgent = own === '' ? defaultAgent || undefined : undefined;
+  // An old recorded file names the harness alone.
+  const headAgent = ownAgent || rowHarness;
   const ownSaved = agents?.find((a) => a.id === ownAgent);
   const nextName = ownSaved?.name;
 
@@ -1933,10 +1931,15 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             <SessionStatus lock={archived ? 'Archived' : null} state={state} />
             {/* The session's one agent, and for a thread another agent asked
                 for, a link to the thread that asked. */}
-            {ownAgent !== '' && (
-              <span className="c-agent" data-agent={ownAgent} title={ownSaved && agentTip(ownSaved)}>
+            {/* A session not listed yet has no start: its agent is not known. */}
+            {headAgent === '' ? (
+              <span className="c-agent">
+                <span className="dim">{session.started ? 'No agent set' : 'Agent not known'}</span>
+              </span>
+            ) : (
+              <span className="c-agent" data-agent={headAgent} title={ownSaved && agentTip(ownSaved)}>
                 {agentStatus && ownSaved && agentStatus(ownSaved)}
-                <span className="c-agent-name">{agentNameOf(ownAgent, agents)}</span>
+                <span className="c-agent-name">{agentNameOf(headAgent, agents)}</span>
               </span>
             )}
             {/* Where the session runs, as a fact: its folder, or the kind of

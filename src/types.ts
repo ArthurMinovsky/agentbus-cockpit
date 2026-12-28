@@ -257,6 +257,8 @@ export interface SessionSummary {
   // The agent (harness) of the session's latest turn, and of its first:
   // a session whose later turns ran on another agent keeps its first.
   agent: string;
+  // The session's own agent (data/sessionAgent.ts). Absent when it has none set.
+  agent_id?: string;
   first_agent?: string;
   // The saved agent the session started on (from the same event as
   // first_agent). Absent when that turn named a harness alone.

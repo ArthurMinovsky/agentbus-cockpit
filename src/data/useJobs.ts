@@ -17,9 +17,8 @@ export interface QueueView {
   ofSession(session: string): ApiTurn[];
   // A listed turn by its id alone (turn ids are unique).
   turnById(turn: string): ApiTurn | undefined;
-  // The ons still waiting; null when the service has no list of them, and
-  // undefined before the first read.
-  ons?: ApiOn[] | null;
+  // The ons still waiting; undefined until a read of them succeeds.
+  ons?: ApiOn[];
   // The turns and the ons have each been read once, or failed to be.
   read?: boolean;
   // The last read's failure, in the API's words; null after a good read.
@@ -33,7 +32,7 @@ const when = (t: ApiTurn) => t.asked || t.started;
 const byAsked = (a: ApiTurn, b: ApiTurn) => compareApiTime(when(a), when(b)) || a.id.localeCompare(b.id);
 
 // Builds the view from one read of the list.
-export function queueView(turns: ApiTurn[], error: string | null, refresh: () => void, ons?: ApiOn[] | null): QueueView {
+export function queueView(turns: ApiTurn[], error: string | null, refresh: () => void, ons?: ApiOn[]): QueueView {
   const rows = new Map<string, ApiTurn>();
   const byId = new Map<string, ApiTurn>();
   const sessions = new Map<string, ApiTurn[]>();
@@ -64,7 +63,7 @@ export function queueView(turns: ApiTurn[], error: string | null, refresh: () =>
 export function useQueue(src: QueueSource | undefined, feed?: ListFeed): QueueView | undefined {
   const pollMs = src?.pollMs ?? POLL_MS;
   const [turns, setTurns] = useState<ApiTurn[]>([]);
-  const [ons, setOns] = useState<ApiOn[] | null | undefined>(undefined);
+  const [ons, setOns] = useState<ApiOn[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [turnsRead, setTurnsRead] = useState(false);
   const [onsRead, setOnsRead] = useState(false);
@@ -94,7 +93,7 @@ export function useQueue(src: QueueSource | undefined, feed?: ListFeed): QueueVi
       src &&
       (async (wanted: () => boolean) => {
         try {
-          const list = src.listOns ? await src.listOns() : null;
+          const list = src.listOns ? await src.listOns() : undefined;
           if (wanted()) setOns(list);
         } finally {
           if (wanted()) setOnsRead(true);
