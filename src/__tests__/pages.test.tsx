@@ -11,7 +11,7 @@ import { ApiTurn } from '../data/jobs';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { versionLabel } from '../utils/format';
 import { RunnerInfo, SavedAgent } from '../types';
-import { ev, factsOf, flush, jsonl, MachinesView, render, folderNames, openFolders } from './helpers';
+import { ev, factsOf, flush, jsonl, MachinesView, render, folderNames, openFolders, unmountAll } from './helpers';
 
 // The rows below are timed from now, and read as "3 min ago": the date stands
 // still from here on, so they read the same however slow the run.
@@ -47,6 +47,7 @@ async function click(el: Element | null | undefined): Promise<void> {
 }
 
 afterEach(() => {
+  unmountAll();
   document.body.innerHTML = '';
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
