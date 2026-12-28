@@ -303,7 +303,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
       </PanelHead>
 
       <div id="d-head">
-        <div className="strip first">
+        <div className="strip first full">
           <div>
             <span>Cost</span>
             <b className="cost-live">

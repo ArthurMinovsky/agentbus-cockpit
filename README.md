@@ -111,9 +111,10 @@ and links to that key.
 key is sent once and never shown again. An agent on a subscription uses its harness's own login on
 the machine that runs it.
 
-An agent's **Setup** holds three choices. **Mode** says where its edits land: in your folder, or in a
-copy. **Runs in a box** is on. A Direct agent's can be turned off, which takes the wall away. If its key
-forbids that, its turns fail.
+An agent's **Setup** holds three choices. **Runs in a box** is on. A Direct agent's can be turned off,
+which takes the wall away. If its key forbids that, its turns fail. A Copy agent always runs in a box,
+so its switch is hidden.
+**Mode** says where its edits land: in your folder, or in a copy.
 **Home** says whose setup its turns use: yours, or the agent's own.
 
 The agent form is one flat list. **From** (a harness or a package) fills in the name. A missing model

@@ -19,10 +19,11 @@ import { readRoleFile } from "../data/roleFile";
 
 // The New agent form, and the same form to edit a saved agent: one flat form, each
 // choice above what depends on it, and what it reveals right under it, so a choice
-// never changes what is above it. From (a harness, or a package; on edit Harness),
+// never changes what is above it, but for the box's switch, which goes with the mode
+// under it. From (a harness, or a package; on edit Harness),
 // Name (it follows From until the person types one), Access (only what that harness
 // offers) with what is wrong with it, Model, Description, Setup and what its key
-// may. Setup holds the mode (data/agentMode.ts), whether it runs in a box, and its
+// may. Setup holds whether it runs in a box, the mode (data/agentMode.ts), and its
 // home (data/agentHome.ts; set on create, a fact on edit). Only what works is offered: a harness or an access
 // the service marks not available is left out. Its help follows the one rule
 // of PRINCIPLES (words.ts AGENT_HELP). The agents themselves are listed in the left column
@@ -905,17 +906,6 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                 </div>
                 <div className="nd-field ad-setup" role="group" aria-label="Setup">
                   <FieldLabel name="Setup" />
-                  <div className="under">
-                    <FieldLabel name="Mode" />
-                    <Seg
-                      label="Mode"
-                      help={modes[0] ? AGENT_HELP.mode : `${AGENT_MODE_WORD[""]}: ${AGENT_HELP.modeFollows} ${AGENT_HELP.mode}`}
-                      dataKey="mode"
-                      value={form.mode}
-                      options={modes.map((m) => ({ value: m, label: AGENT_MODE_WORD[m], title: m ? AGENT_HELP.modes[m] : AGENT_HELP.modeFollows }))}
-                      onChange={(v) => setOwn({ mode: v as FormState["mode"] })}
-                    />
-                  </div>
                   {/* In a copy the box always stays, so there is only an ask to take back. */}
                   {(form.mode !== "copy" || form.box) &&
                     (askersBox ? (
@@ -941,6 +931,17 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                       With no box, its commands can write outside your folder.
                     </Notice>
                   )}
+                  <div className="under">
+                    <FieldLabel name="Mode" />
+                    <Seg
+                      label="Mode"
+                      help={modes[0] ? AGENT_HELP.mode : `${AGENT_MODE_WORD[""]}: ${AGENT_HELP.modeFollows} ${AGENT_HELP.mode}`}
+                      dataKey="mode"
+                      value={form.mode}
+                      options={modes.map((m) => ({ value: m, label: AGENT_MODE_WORD[m], title: m ? AGENT_HELP.modes[m] : AGENT_HELP.modeFollows }))}
+                      onChange={(v) => setOwn({ mode: v as FormState["mode"] })}
+                    />
+                  </div>
                   <div className="under">
                     <FieldLabel name="Home" help={AGENT_HELP.homeFixed} />
                     {editing ? (

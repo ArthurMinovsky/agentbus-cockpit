@@ -173,14 +173,14 @@ describe('the help', () => {
 
 describe('Setup', () => {
   it.each([undefined, { id: 'a_1', name: 'Rex', harness: 'claude', access: 'subscription', mode: 'direct' } as SavedAgent])(
-    'holds the mode, the box and the home, between Description and the key: %#',
+    'holds the box, the mode and the home, in that order, between Description and the key: %#',
     async (edit) => {
       await form(edit && { edit: { ...edit, key_id: ROOT.id } });
       const setup = q('[role="group"][aria-label="Setup"]')!;
       expect(setup.previousElementSibling!.querySelector('[name="description"]')).not.toBeNull();
       expect(setup.nextElementSibling!.classList).toContain('agent-key');
       expect([...setup.children].map((x) => x.querySelector('[role="radiogroup"], [role="switch"], .ad-fixed')?.textContent ?? x.textContent)).toEqual([
-        'Setup', 'DirectCopy', 'Runs in a box', edit ? 'Mine' : "MineThe agent's own",
+        'Setup', 'Runs in a box', 'DirectCopy', edit ? 'Mine' : "MineThe agent's own",
       ]);
     },
   );
@@ -188,9 +188,11 @@ describe('Setup', () => {
 
 describe('a choice', () => {
   // Everything above a control: each field before its own, and its own up to it.
-  const above = (el: Element) => {
+  // The box is above the mode, and only a Direct agent has its switch: a choice of
+  // mode shows or hides that row, and nothing else above it.
+  const above = (el: Element, what: string) => {
     const all = [...document.querySelectorAll('.agent-form .ad-set *')];
-    return all.slice(0, all.findIndex((x) => x === el)).filter((x) => !x.contains(el))
+    return all.slice(0, all.findIndex((x) => x === el)).filter((x) => !x.contains(el) && !(what === 'mode' && x.closest('.box-row')))
       .map((x) => [x.outerHTML, (x as HTMLInputElement).value]);
   };
 
@@ -198,18 +200,18 @@ describe('a choice', () => {
     ['access', '[data-access="api"]'], ['access', '[data-access="openrouter"]'], ['harness', '[data-harness="codex"]'],
     ['mode', '[data-mode="copy"]'], ['mode', '[data-mode="direct"]'], ['box', '[name="box"]'],
     ['switch', '[name="may-write"]'], ['view', '[data-view="lines"]'], ['setup', '[data-home="agent"]'],
-  ])('of %s changes nothing above it: %s', async (_what, sel) => {
+  ])('of %s changes nothing above it: %s', async (what, sel) => {
     await form({ secrets: [], saveSecret: { put: vi.fn(), onSaved: vi.fn(), onStale: vi.fn() } });
     await choose(document, 'from', 'package:reviewer');
     if (sel === '[name="box"]' || sel === '[data-mode="copy"]') await click(q('[data-mode="direct"]'));
     // The group itself is where the choice is made; what is above it stays.
     const at = q(sel)!.closest('[role="radiogroup"], [role="switch"]')!;
-    const before = above(at);
+    const before = above(at, what);
     const now = document.querySelector('.agent-form')!.innerHTML;
     await click(q(sel));
     await flush();
     expect(document.querySelector('.agent-form')!.innerHTML).not.toBe(now);
-    expect(above(at)).toEqual(before);
+    expect(above(at, what)).toEqual(before);
   });
 });
 
