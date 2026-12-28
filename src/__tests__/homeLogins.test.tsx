@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AgentsPage } from '../components/AgentsColumn';
 import { AgentsDialog } from '../components/AgentsDialog';
-import { RUNNERS_SLOW_MS } from '../components/RunnersList';
+import { RUNNERS_POLL_MS, RUNNERS_SLOW_MS } from '../components/RunnersList';
 import { signInOf } from '../components/SignInDot';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { SETTLE_MS } from '../data/listEvents';
@@ -14,6 +14,7 @@ import { click, ev, flush, liveReplay, MachinesView, render, unmountAll } from '
 
 const agent: SavedAgent = { id: 'a1', name: 'Helper', harness: 'codex', home: 'agent', access: 'subscription' };
 const other: SavedAgent = { ...agent, id: 'a2', name: 'Writer' };
+const personal: SavedAgent = { ...other, home: 'person' };
 const line = "env -u EXAMPLE  CODEX_HOME='/homes/<one> & two/.codex' codex login";
 const home: RunnerHomeLogin = { agent: 'a1', harness: 'codex', home: '/homes/one & two', login: 'no', line };
 const machine = (id: string, logins?: RunnerHomeLogin[]): RunnerInfo => ({
@@ -22,27 +23,61 @@ const machine = (id: string, logins?: RunnerHomeLogin[]): RunnerInfo => ({
   logins,
 });
 const mac = machine('mac', [home]);
+const signedOut: RunnerInfo = { ...mac, harnesses: [{ name: 'codex', found: true, login: 'no' }] };
 const agents = (machines?: RunnerInfo[] | null, a = agent) =>
   <AgentsPage foot={{ nav: {} }} agents={[a]} machines={machines} />;
 const rows = () => [...document.querySelectorAll<HTMLTableRowElement>('.home-logins tbody tr')];
-const clipboard = (writeText?: (text: string) => Promise<void>) =>
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: writeText && { writeText } }));
+const pages = ['/agents#a1', '/machines'];
+
+function clipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+  return writeText;
+}
+
+async function copyCommand(who: string) {
+  const button = rows()[0].querySelector('button.copy');
+  const label = `Copy sign-in command for ${who} (Codex) on mac`;
+  expect(button?.getAttribute('aria-label')).toBe(label);
+  expect(button?.getAttribute('title')).toBe(label);
+  await click(button);
+  expect(button?.getAttribute('aria-label')).toBe('Copied');
+}
+
+function expectPersonalPlan(container: HTMLElement) {
+  const row = container.querySelector('.row.agent[data-agent="a2"]');
+  expect(row?.querySelector('[data-state="needs"]')?.getAttribute('aria-label')).toBe('Codex is not signed in on mac');
+  expect(row?.querySelector('.quota')?.getAttribute('aria-valuenow')).toBe('62');
+}
 
 const unavailable = 'Runner reports unavailable';
-async function openLogins(path: string, runner?: RunnerInfo) {
-  vi.useFakeTimers();
+async function openLogins(path: string, runner?: RunnerInfo, saved = [agent]) {
+  vi.useFakeTimers({ now: Date.parse(mac.last_seen) });
   window.history.replaceState(null, '', path);
   vi.stubGlobal('fetch', async () => runner
     ? Response.json({ runners: [runner], pending: [] })
     : Response.json({ error: unavailable }, { status: 503 }));
   const api = new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 'test' });
-  const { source } = liveReplay([], { listAgents: async () => [agent], readRunners: () => api.readRunners() });
+  const readRunners = vi.fn(() => api.readRunners());
+  const usage = [{ runner: mac.id, window: 'primary', used_percent: 38, read_at: mac.last_seen }];
+  const { source } = liveReplay([], {
+    listAgents: async () => saved,
+    readRunners,
+    listSubscriptions: async () => ({ subscriptions: [{ harness: 'codex', usage }] }),
+    createWorkspace: vi.fn(),
+    startInWorkspace: vi.fn(),
+  });
   const { container } = await render(<App dataSource={source} />);
   await flush();
+  expect(readRunners).toHaveBeenCalled();
   const refresh = async (next?: RunnerInfo) => {
     runner = next;
-    await act(async () => void window.dispatchEvent(new Event('focus')));
+    readRunners.mockClear();
+    // The cockpit polls. The two pages with home reports also refresh on focus.
+    if (path === '/') await act(async () => void (await vi.advanceTimersByTimeAsync(RUNNERS_POLL_MS)));
+    else await act(async () => void window.dispatchEvent(new Event('focus')));
     await flush();
+    expect(readRunners).toHaveBeenCalled();
   };
   return { container, refresh };
 }
@@ -66,7 +101,7 @@ describe('logins in an agent’s own home', () => {
     }
     expect(signInOf(agent, [], [machine('mac', reports.slice(1))])).toBeUndefined();
     expect(signInOf(agent, [], [machine('mac', [{ ...home, login: 'yes', reason: 'stale' }])])).toBeUndefined();
-    expect(signInOf(agent, [], [{ ...mac, harnesses: [{ name: 'codex', found: true, login: 'no' }], logins: [{ ...home, login: 'yes' }] }])?.ok).toBe(true);
+    expect(signInOf(agent, [], [{ ...signedOut, logins: [{ ...home, login: 'yes' }] }])?.ok).toBe(true);
     expect(nextStep([agent], [], 0, [mac])).toEqual({ kind: 'sign-in', agent });
     expect(nextStep([agent], [], 0, [{ ...mac, online: false, harnesses: [] }])).toEqual({ kind: 'machine-offline', agent, machines: ['mac'] });
   });
@@ -90,14 +125,26 @@ describe('logins in an agent’s own home', () => {
     expect(container.querySelectorAll('.home-logins button')).toHaveLength(1);
   });
 
-  it('leaves a personal home alone and never invents a machine or a sign-in command', async () => {
+  it('only shows the home table for an agent on a plan in its own home', async () => {
     window.history.replaceState(null, '', '/agents#a1');
     const { root, container } = await render(agents([mac], { ...agent, home: 'person' }));
     expect(container.querySelector('.home-logins')).toBeNull();
+    const { access: _access, ...withoutAccess } = agent;
+    for (const a of [{ ...agent, access: 'api' }, { ...agent, access: 'none' }, withoutAccess as SavedAgent]) {
+      await act(async () => root.render(agents([mac], a)));
+      expect(container.querySelector('.info-panel')?.textContent).toContain(agent.name);
+      expect(container.querySelector('.home-logins')).toBeNull();
+      expect(container.textContent).not.toContain(line);
+    }
+  });
+
+  it('never invents a machine or a sign-in command', async () => {
+    window.history.replaceState(null, '', '/agents#a1');
+    const { root, container } = await render(agents([mac]));
     for (const none of [undefined, null, []]) {
       await act(async () => root.render(agents(none)));
       expect(rows()).toHaveLength(0);
-      expect(container.querySelector('.info-panel')?.textContent).toContain('unknown');
+      expect(container.querySelector('.info-panel')?.textContent).toContain('Sign-in not known');
       expect(container.textContent?.includes('no machines reported')).toBe(Array.isArray(none));
     }
     await act(async () => root.render(agents([machine('mac', [{ ...home, line: undefined }])])));
@@ -107,7 +154,6 @@ describe('logins in an agent’s own home', () => {
 
   it('only gives advice about the person’s CLI when the agent uses it', async () => {
     const harness = { name: 'codex', found: true, access: [{ kind: 'subscription', label: 'Subscription', models: [], any_model: true }] };
-    const signedOut = { ...mac, harnesses: [{ name: 'codex', found: true, login: 'no' }] };
     const { container } = await render(
       <AgentsDialog loadHarnesses={async () => [harness]} machines={[signedOut]} createAgent={vi.fn()} updateAgent={vi.fn()} onClose={vi.fn()} />
     );
@@ -122,7 +168,9 @@ describe('logins in an agent’s own home', () => {
   it('lists only the selected machine’s reported homes apart from the personal CLI login', async () => {
     const one = machine('mac', [home, { ...home, agent: 'a2', login: 'yes' }, { ...home, harness: 'claude', login: 'unknown' }]);
     const two = machine('box', [{ ...home, login: 'unknown', reason: 'not_reported' }]);
-    const { container } = await render(<MachinesView runners={[one, two, machine('old')]} error={null} agents={[agent, other]} />);
+    // Machines keeps the reported home even if that agent now uses a key.
+    const { container } = await render(<MachinesView runners={[one, two, machine('old')]} error={null} agents={[agent, { ...other, access: 'api' }]} />);
+    expect(container.querySelector('.rn-harnesses th:nth-child(3)')?.textContent).toBe('Sign-in');
     expect(container.querySelector('.rn-harnesses')?.textContent).toContain('yes');
     expect(rows()).toHaveLength(3);
     expect(rows()[0].cells[0].textContent).toContain('Helper');
@@ -142,70 +190,87 @@ describe('logins in an agent’s own home', () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it('copies the exact text on request, reports a refusal or missing clipboard, and allows retry', async () => {
-    const write = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined);
-    clipboard(write);
-    await render(<MachinesView runners={[mac]} error={null} />);
+  it('keeps the personal sign-in status, runner quota and first step when a cockpit poll fails', async () => {
+    const { container, refresh } = await openLogins('/', signedOut, [personal]);
+    const expectSignIn = () => {
+      expectPersonalPlan(container);
+      expect(container.querySelector('.next-step-text')?.textContent).toContain('Sign in to Codex');
+      expect(container.querySelector('.next-step-go')?.textContent).toBe('Machines');
+    };
+    expectSignIn();
+    await refresh();
+    expectSignIn();
+    await refresh(mac);
+    expect(container.querySelector('.row.agent [data-state="needs"]')).toBeNull();
+    expect(container.querySelector('.next-step-text')?.textContent).toContain('Start a session');
+  });
+
+  it('does not show a runners error on Agents with only personal homes', async () => {
+    const { container } = await openLogins('/agents#a2', undefined, [personal, { ...agent, home: undefined }]);
+    expect(container.querySelector('.info-panel')?.textContent).toContain(personal.name);
+    expect(container.textContent).not.toContain(unavailable);
+    expect(container.querySelector('.form-error')).toBeNull();
+  });
+
+  it.each(['subscription', 'api'])('shows the runners error when another agent has a separate home (%s)', async (access) => {
+    const { container } = await openLogins('/agents#a2', undefined, [personal, { ...agent, access }]);
+    expect(container.querySelector('.info-panel')?.textContent).toContain(personal.name);
+    expect(container.querySelector('.form-error')?.textContent).toBe(unavailable);
+  });
+
+  it.each(pages)('uses the agent id for copying when its name is unavailable on %s', async (path) => {
+    const write = clipboard();
+    const saved = path === '/machines' ? [] : [{ ...agent, name: '  ' }];
+    const { container } = await openLogins(path, { ...mac, name: '' }, saved);
+    if (path === '/machines') await click(container.querySelector('.rn-machines [data-runner="mac"]'));
+    expect(rows()[0].cells[0].textContent).toContain(path === '/machines' ? agent.id : mac.id);
     expect(write).not.toHaveBeenCalled();
-    const button = rows()[0].querySelector('button')!;
-    await click(button);
-    expect(write).toHaveBeenCalledWith(line);
-    expect(rows()[0].querySelector('[role="alert"]')?.textContent).toContain('Copy failed');
-    expect(button.getAttribute('aria-label')).not.toBe('Copied');
-    await click(button);
-    expect(button.getAttribute('aria-label')).toBe('Copied');
-    expect(rows()[0].querySelector('[role="alert"]')).toBeNull();
-    clipboard();
-    await click(button);
-    expect(rows()[0].querySelector('[role="alert"]')?.textContent).toContain('Copy failed');
-    expect(rows()[0].querySelector('.home-line')?.textContent).toBe(line);
+    await copyCommand(agent.id);
+    expect(write.mock.calls).toEqual([[line]]);
   });
 
-  it('does not confirm a pending copy or apply its result to a replacement command', async () => {
-    let finish!: () => void;
-    const write = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-    clipboard(write);
-    window.history.replaceState(null, '', '/agents#a1');
-    const { root } = await render(agents([mac]));
-    const button = rows()[0].querySelector('button')!;
-    button.focus();
-    await click(button);
-    await click(button);
-    expect(write).toHaveBeenCalledTimes(1);
-    expect(button.getAttribute('aria-label')).toContain('Copy sign-in command');
-    expect(document.activeElement).toBe(button);
-    const replacement = machine('mac', [{ ...home, line: 'another command' }]);
-    await act(async () => root.render(agents([replacement])));
-    await act(async () => finish());
-    expect(rows()[0].querySelector('button')?.getAttribute('aria-label')).toContain('Copy sign-in command');
-    expect(rows()[0].querySelector('.home-line')?.textContent).toBe('another command');
-  });
-
-  it('shows the API error instead of an empty machine list when the first read fails', async () => {
-    const { container, refresh } = await openLogins('/agents#a1');
+  it.each(pages)('shows the API error instead of an empty machine list when the first read fails on %s', async (path) => {
+    const { container, refresh } = await openLogins(path);
     expect(container.querySelector('.form-error')?.textContent).toBe(unavailable);
     expect(container.textContent).not.toContain('no machines reported');
-    expect(container.querySelector('.info-panel')?.textContent).toContain('unknown');
+    expect(container.textContent).not.toContain('No machines yet');
+    if (path === '/agents#a1') expect(container.querySelector('.info-panel')?.textContent).toContain('Sign-in not known');
     expect(container.querySelector('.home-logins button, .home-line')).toBeNull();
     await refresh(mac);
     expect(container.textContent).not.toContain(unavailable);
+    if (path === '/machines') await click(container.querySelector('.rn-machines [data-runner="mac"]'));
     expect(rows()[0].querySelector('.home-line')?.textContent).toBe(line);
   });
 
-  it.each(['/agents#a1', '/machines'])('withdraws an unconfirmed login and its command until the next report on %s', async (path) => {
-    const write = vi.fn().mockResolvedValue(undefined);
-    clipboard(write);
-    const { container, refresh } = await openLogins(path, mac);
+  it.each(pages)('keeps rows and statuses but withdraws unconfirmed home sign-ins and commands on %s', async (path) => {
+    const write = clipboard();
+    const { container, refresh } = await openLogins(path, signedOut, [agent, personal]);
     if (path === '/machines') await click(container.querySelector('.rn-machines [data-runner="mac"]'));
+    const expectLastReport = () => {
+      expect(rows()).toHaveLength(1);
+      if (path === '/machines') {
+        expect(rows()[0].cells[0].textContent).toContain(agent.name);
+        expect(container.querySelector('.rn-harnesses [data-harness="codex"] td:nth-child(3)')?.textContent).toBe('no');
+      } else {
+        expect(rows()[0].cells[0].textContent).toBe(mac.name);
+        expectPersonalPlan(container);
+        for (const scope of ['.row.agent[data-agent="a1"]', '.info-panel']) {
+          expect(container.querySelector(`${scope} [data-state="needs"]`)?.getAttribute('aria-label')).toBe('Helper (Codex) is not signed in on mac');
+        }
+      }
+    };
+    expectLastReport();
+    expect(container.querySelector('.home-logins th:last-child')?.textContent).toBe('Sign-in');
     expect(rows()[0].cells[1].firstElementChild?.textContent).toBe('no');
-    await click(rows()[0].querySelector('button'));
+    expect(write).not.toHaveBeenCalled();
+    await copyCommand(agent.name);
     expect(write).toHaveBeenCalledWith(line);
 
     await refresh();
     expect(container.querySelector('.form-error')?.textContent).toBe(unavailable);
-    expect(container.querySelector('.info-panel')?.textContent).toContain('unknown');
+    expectLastReport();
+    expect(rows()[0].cells[1].textContent).toBe('unknown');
     expect(container.textContent).not.toContain('no machines reported');
-    expect(container.querySelector('[data-state="needs"]')).toBeNull();
     expect(container.querySelector('.home-logins button, .home-line')).toBeNull();
     expect(container.textContent).not.toContain('Run as yourself');
     expect(container.textContent).not.toContain(line);
@@ -213,10 +278,15 @@ describe('logins in an agent’s own home', () => {
     const replacement = 'new sign-in command';
     await refresh(machine('mac', [{ ...home, line: replacement }]));
     expect(container.textContent).not.toContain(unavailable);
-    if (path === '/agents#a1') expect(container.querySelector('.row.agent [data-state="needs"]')).not.toBeNull();
+    if (path === '/agents#a1') {
+      expect(container.querySelector('.row.agent[data-agent="a1"] [data-state="needs"]')).not.toBeNull();
+      expect(container.querySelector('.row.agent[data-agent="a2"] [data-state="needs"]')).toBeNull();
+    } else {
+      expect(container.querySelector('.rn-harnesses [data-harness="codex"] td:nth-child(3)')?.textContent).toBe('yes');
+    }
     expect(rows()[0].cells[1].firstElementChild?.textContent).toBe('no');
     expect(rows()[0].querySelector('.home-line')?.textContent).toBe(replacement);
-    await click(rows()[0].querySelector('button'));
+    await copyCommand(agent.name);
     expect(write.mock.calls).toEqual([[line], [replacement]]);
   });
 

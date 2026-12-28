@@ -490,7 +490,7 @@ const RunnerDetail: React.FC<{
             <tr>
               <th>CLI</th>
               <th>Version</th>
-              <th title="Your CLI login on this machine">Login</th>
+              <th title="Your CLI sign-in on this machine">Sign-in</th>
               <th>Since</th>
             </tr>
           </thead>

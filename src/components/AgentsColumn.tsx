@@ -140,9 +140,10 @@ const RemoveAgentDialog: React.FC<{ agent: SavedAgent; onRemove: (id: string) =>
 };
 
 // AgentPane is an agent's detail in the right pane of the Agents page.
-const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void } & Pick<AgentsListProps, 'subscriptions' | 'secrets' | 'machines' | 'onOpenSignIn'>> = ({
+const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void; unconfirmed?: boolean } & Pick<AgentsListProps, 'subscriptions' | 'secrets' | 'machines' | 'onOpenSignIn'>> = ({
   agent: a,
   onClose,
+  unconfirmed,
   subscriptions,
   secrets,
   machines,
@@ -176,7 +177,7 @@ const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void } & Pick<Agen
           ],
         ]}
       />
-      {agentHome(a) === 'agent' && <HomeLogins agent={a} machines={machines} />}
+      {a.access === 'subscription' && agentHome(a) === 'agent' && <HomeLogins agent={a} machines={machines} unconfirmed={unconfirmed} />}
       {a.description?.trim() && (
         <InfoPart title="Instructions">
           <LongText text={a.description} />
@@ -241,7 +242,7 @@ export const AgentsPage: React.FC<AgentsProps & { machinesError?: string | null 
           <AgentsList {...list} wide selectedAgentId={picked} onSelectAgent={(id) => pick(picked === id ? null : id)} />
         </>
       }
-      side={shown && <AgentPane key={shown.id} {...list} agent={shown} onClose={() => pick(null)} />}
+      side={shown && <AgentPane key={shown.id} {...list} agent={shown} onClose={() => pick(null)} unconfirmed={machinesError != null} />}
     />
   );
 };

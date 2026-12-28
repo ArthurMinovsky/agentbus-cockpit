@@ -1459,14 +1459,12 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The runners, with the machines that wait to join.
   const watchHomes = page === 'agents' && savedAgents?.some((a) => agentHome(a) === 'agent');
   const runners = useRunners(loadRunners, feed, page === 'machines', watchHomes);
-  // Keep the last list for machine names, but a failed read cannot confirm a sign-in.
-  const loginMachines = runners.error === null ? runners.runners : undefined;
   const nameOfMachine = useCallback((id: string) => machineName(id, runners.runners), [runners.runners]);
   // Not before the list is read, or failed to be: a map with one machine names none.
   const severalMachines = (runners.runners !== undefined || runners.error !== null) && manyMachines(runners.runners, tree.machines);
   const firstStep =
     canStart && allSessions
-      ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, loginMachines)
+      ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, runners.runners)
       : null;
   // The folders the runners own, by reference: a turn built from a snapshot
   // on another machine names its folder by reference, and this gives its
@@ -1637,7 +1635,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const openSignIn = nav.machines || nav.models ? (a: SavedAgent) => signInPage(a)?.() : undefined;
 
   // The status of the session's agent, beside its name.
-  const agentStatus = (a: SavedAgent) => <AgentStatus agent={a} signIn={signInOf(a, secrets, loginMachines)} onOpen={openSignIn && (() => openSignIn(a))} />;
+  const agentStatus = (a: SavedAgent) => <AgentStatus agent={a} signIn={signInOf(a, secrets, runners.runners)} onOpen={openSignIn && (() => openSignIn(a))} />;
   const runnerActions = useMemo(() => {
     const d = dataSource;
     if (!d.approveMachine || !d.refuseMachine || !d.removeRunner) return undefined;
@@ -2463,7 +2461,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     feed,
     subscriptions: subs,
     secrets,
-    machines: loginMachines,
+    machines: runners.runners,
     onOpenSignIn: openSignIn,
   };
   const agentsColumn = () => <AgentsColumn {...agentsProps} />;
@@ -2531,7 +2529,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   if (pageShown && page === 'agents') {
     return (
       <>
-        <AgentsPage {...agentsProps} machinesError={runners.error} />
+        <AgentsPage {...agentsProps} machinesError={watchHomes ? runners.error : undefined} />
         {agentsDialogEl}
       </>
     );

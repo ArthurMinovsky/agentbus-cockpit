@@ -128,40 +128,25 @@ export const PackagesNavIcon = Package;
 export const FeedbackNavIcon = MessageSquare;
 
 export const CopyButton: React.FC<{ text: string; label?: string; copiedLabel?: string }> = ({ text, label, copiedLabel }) => {
-  const [state, setState] = React.useState<'copying' | 'copied' | 'failed' | null>(null);
-  const copied = state === 'copied';
-  React.useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setState(null), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
+  const [copied, setCopied] = React.useState(false);
 
-  const handleCopy = async (e: React.MouseEvent) => {
+  const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (state === 'copying') return;
-    setState('copying');
-    try {
-      await navigator.clipboard.writeText(text);
-      setState('copied');
-    } catch {
-      setState('failed');
-    }
+    navigator.clipboard?.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   return (
-    <>
-      <button
-        type="button"
-        className="copy"
-        onClick={handleCopy}
-        aria-busy={state === 'copying'}
-        title={copied ? (copiedLabel ?? 'Copied!') : (label ?? 'Copy to clipboard')}
-        aria-label={copied ? (copiedLabel ?? 'Copied') : (label ?? 'Copy')}
-      >
-        {copied ? (copiedLabel ? <span className="copy-ok">{copiedLabel}</span> : <TickIcon />) : <CopyIcon />}
-      </button>
-      {state === 'failed' && <span className="bad" role="alert">Copy failed</span>}
-    </>
+    <button
+      type="button"
+      className="copy"
+      onClick={handleCopy}
+      title={copied ? (copiedLabel ?? 'Copied!') : (label ?? 'Copy to clipboard')}
+      aria-label={copied ? (copiedLabel ?? 'Copied') : (label ?? 'Copy')}
+    >
+      {copied ? (copiedLabel ? <span className="copy-ok">{copiedLabel}</span> : <TickIcon />) : <CopyIcon />}
+    </button>
   );
 };
 
