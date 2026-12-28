@@ -11,14 +11,14 @@
 [![Latest release](https://img.shields.io/github/v/release/staysup/agentbus-cockpit)](https://github.com/staysup/agentbus-cockpit/releases)
 [![CI](https://github.com/StaysUp/agentbus-cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/StaysUp/agentbus-cockpit/actions/workflows/ci.yml)
 
-[Quickstart](https://github.com/staysup/agentbus#quickstart) &nbsp;&bull;&nbsp; [Demo](#demo) &nbsp;&bull;&nbsp; [Releases](https://github.com/staysup/agentbus-cockpit/releases)
+[Quickstart](https://github.com/staysup/agentbus#quickstart) &nbsp;&bull;&nbsp; [Demo](https://github.com/StaysUp/agentbus/releases/tag/v0.6.16) &nbsp;&bull;&nbsp; [Releases](https://github.com/staysup/agentbus-cockpit/releases)
 
 </div>
 
-![AgentBus cockpit: a session, and one turn's model calls](docs/assets/cockpit-session.png)
+![AgentBus cockpit: a session, and one turn's result, from the recorded sample](docs/assets/cockpit-session.png)
 
 It shows your agents' sessions, every turn, every model call and its cost. It uses only the public
-AgentBus API, so anything it shows, your own program can read too.
+AgentBus API, so anything it shows, your own code or agent can read too.
 
 **The cockpit ships inside AgentBus.** `agentbus up` serves it on its own address and opens it
 signed in. To use it, follow the
@@ -26,10 +26,6 @@ signed in. To use it, follow the
 repository for that.
 
 This repository is for working on the cockpit itself, with its dev server.
-
-## Demo
-
-[![AgentBus 0.5.9: Codex reviews Claude Code's change and finds a P1; every model call with its cost. Click to watch the 2-minute demo.](docs/assets/cockpit-059.png)](https://github.com/StaysUp/agentbus-cockpit/releases/tag/v0.5.9)
 
 ## Work on the cockpit
 
@@ -71,38 +67,47 @@ button for it, so people using the cockpit never land there.
 
 ## Using it
 
-- **An agent is a saved setup**: a harness (Claude Code, Codex or Antigravity), how it reaches a
-  model (its tool's own sign-in, or a key set in Models), the model and a name. Press **+ New**
-  beside **Agents** to make one. A subscription agent starts with no model, so the tool picks its
-  own. To pin one, type a name in **Model**
-  or use the arrow keys to browse suggestions and press Enter to choose one.
-- **+ Session** picks a machine, then a folder on it, the ones used last first. The session works on
-  its own copy of the folder. Your folder does not change until a turn is applied.
-- **Sessions lists every conversation, newest first.** A conversation is a list of turns, and each
-  turn names its agent, so a row shows the agent of its first turn, and the agent of its latest turn
-  when that is another one. The Agents column lists only the saved agents.
-- **Any message may go to any agent.** Pick it beside Send. Messages sent while a turn runs wait
-  and run next.
+- **An agent is a saved setup:** a harness (Claude Code, Codex, Antigravity or OpenCode), how it
+  reaches a model, the model, and a key that says what it may do. Press **+ New** beside **Agents**
+  to make one, from a harness or a package. Or press **Add** in **Packages**, which has general
+  agents and ones with a role.
+- **+ New beside Sessions** starts a session: pick the agent and a folder on one of your machines.
+- **The agent's mode says where its edits land.** A Direct agent works in your folder itself. A Copy
+  agent works in its own copy, and **Apply** brings its changes in. Copy and Apply are planned to
+  leave in 0.7.8.
+- **Sessions lists every conversation, newest first.** Each turn in it names its agent.
+- **Any message may go to any agent.** Pick it beside Send. While a turn runs, a message to the same
+  agent reaches it at its next step. A long one, or one to another agent or to Antigravity, waits
+  and runs as the next turn.
 - **Other agents answer in the conversation.** Ask in the chat, for example "ask codex to add a
   test". The answer comes back as the next turn.
 - **Click a turn** to see its result, prompt, events, every model call with its cost, and its tools.
 
+## Library and Packages
+
+**Packages** is what you can add: agents, automations, tools and integrations. Press a name to read
+what it does and what it needs. **Library** is what you have, on one page for each of the four.
+
+**Automations** are files of steps that run on a schedule, when a turn ends, or when you press
+**Run**. To add one, press **Check** first. It shows the steps and what your key must allow, and
+adds nothing. Then press **Add**. Each run says what started it and how each step went, and you can
+stop it.
+
 ## Machines and keys
 
-**Machines** (at the foot of the Agents column) lists each machine and whether it is online. A
-machine that ran `agentbus login` waits there: type the code it
-shows and press Approve. An offline machine can be removed. The steps are in
+**Machines** lists each machine, whether it is online, and which harnesses are logged in there. A
+machine that ran `agentbus join` waits there: type the code it shows and press Approve. An offline
+machine can be removed. **Turns**, beside it, lists what runs and what waits, and on which machine.
+The steps are in
 [docs/RUNNER_PROTOCOL.md](https://github.com/staysup/agentbus/blob/main/docs/RUNNER_PROTOCOL.md).
-
-![The Runners page: a machine waiting for approval](docs/assets/cockpit-runners.png)
 
 **API keys** lists every key, and each agent's own. The lines on a key say what it may do, and
 nothing waits for a person: a call runs or is refused at once. A refusal names the key and the line,
 and links to that key.
 
-**Models** keeps the keys of OpenRouter and of each vendor. A key is sent once and never shown
-again. No runner or agent holds it. An agent on a subscription uses its tool's own sign-in on the
-machine that runs it, which **Machines** shows.
+**Models** keeps the keys of OpenRouter and of each vendor, and **Tokens** those of integrations. A
+key is sent once and never shown again. An agent on a subscription uses its harness's own login on
+the machine that runs it.
 
 An agent's **Setup** holds three choices. **Mode** says where its edits land: in your folder, or in a
 copy. **Runs in a box** is on. Turned off, it takes the wall off a Direct agent, if its key allows it.
@@ -110,12 +115,11 @@ copy. **Runs in a box** is on. Turned off, it takes the wall off a Direct agent,
 
 The agent form is one flat list. **From** (a harness or a package) fills in the name. A missing model
 key is pasted right under **Access**, and is kept in Keys. **Its key may** says what the agent may do:
-four switches, or **Lines** for the lines themselves. Untouched, the agent may do what the key above it
-may.
+four switches, or **Lines** for the lines themselves.
 
-The agent form's **Model** offers the models the agent's access can use now, with their names where
-the source gives one. Its hover text says where the list came from and when, and **Refresh** reads it again. You
-can still type any name, and an empty one uses the tool's own default.
+The agent form's **Model** offers the models the agent's access can use now. Its hover text says
+where the list came from and when, and **Refresh** reads it again. You can type any name. Left empty,
+the harness picks its own.
 
 ## Build
 
