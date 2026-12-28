@@ -133,7 +133,7 @@ describe('help in the other dialogs', () => {
     expect(key.getAttribute('aria-description')).toBe('It stays in AgentBus and is never shown.');
   });
 
-  it('New program', async () => {
+  it('New tool', async () => {
     await render(<AppsPage api={{ listApps: async () => [], getApp: vi.fn(), addApp: vi.fn() } as never} nav={{}} />);
     await flush();
     await click(document.querySelector('.colhead .btn, .page .btn'));

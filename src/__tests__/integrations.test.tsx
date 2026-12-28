@@ -224,7 +224,7 @@ describe('Packages', () => {
     expect(s.log.some((x) => x.path === '/api/v0/secrets')).toBe(true);
   });
 
-  it('has a sub-panel for agents and integrations, and lists each package with what it is and what it still needs', async () => {
+  it('has a sub-panel for each kind the service has, and lists each package with what it is and what it still needs', async () => {
     service();
     const c = await open('/packages');
     expect([...c.querySelectorAll('.side-links .side-link')].map((x) => x.textContent)).toEqual(['Cockpit', 'Library', 'Keys', 'Packages', 'Machines', 'Feedback']);
@@ -232,6 +232,7 @@ describe('Packages', () => {
     expect([...c.querySelectorAll('[data-package]')].map((x) => x.getAttribute('data-package'))).toEqual(['agent/builder', 'agent/browser']);
     expect([...c.querySelectorAll('.pg-list .colbody .prow')].map((x) => [x.textContent, x.getAttribute('href')])).toEqual([
       ['Agents', '/packages'],
+      ['Tools', '/packages#tools'],
       ['Integrations', INTEGRATIONS],
     ]);
     expect(pkg(c, 'agent/builder').textContent).toContain('Builds one scoped piece of work.');

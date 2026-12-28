@@ -276,7 +276,7 @@ describe('integrations and archiving', () => {
     const { container: c } = await render(<Cockpit />);
     await flushTurns();
     expect(c.querySelector('.pg-main')?.textContent).toContain(FORBID('listIntegrations'));
-    for (const part of ['agents', 'apps']) {
+    for (const part of ['agents', 'tools']) {
       await click(c.querySelector(`.pg-list .colbody a[href="/${part}"]`));
       await flushTurns();
       expect(c.querySelector('.pg-main')?.textContent).not.toContain('may not listIntegrations');

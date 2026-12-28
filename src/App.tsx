@@ -1547,6 +1547,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       listApps: () => d.listApps!(),
       getApp: (name) => d.getApp!(name),
       addApp: (def) => d.addApp!(def),
+      listPackages: d.listPackages && (() => d.listPackages!()),
     };
   }, [dataSource]);
   // The model keys and the integrations' tokens, when the source keeps them.
@@ -1612,6 +1613,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     integrations: go('integrations'),
     tokens: go('tokens'),
     packages: go('packages'),
+    'packages#automations': has('automations') ? go('packages', '#automations') : undefined,
+    'packages#tools': has('apps') ? go('packages', '#tools') : undefined,
     'packages#integrations': go('packages', '#integrations'),
   };
   // An agent on a plan opens Machines, where each machine's login is; one on

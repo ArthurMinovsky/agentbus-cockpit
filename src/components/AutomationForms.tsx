@@ -196,16 +196,18 @@ const runsWords = (on: Starts | null | undefined): string[] => {
 
 export const NewAutomationDialog: React.FC<{
   api: AutomationsApi;
+  // The package it opens on. Absent: a file.
+  pkg?: string;
   // What an automation is called here, by its name.
   titleOf: (automation: string) => string;
   onAdded: (a: AutomationView) => void;
   onClose: () => void;
-}> = ({ api, titleOf, onAdded, onClose }) => {
+}> = ({ api, pkg, titleOf, onAdded, onClose }) => {
   // Without the packages a file can still be pasted.
   const readPackages = useCallback(() => api.packages().catch(() => []), [api]);
   const { value: packages } = useRead(readPackages);
   // A package's name, or FILE.
-  const [from, setFrom] = useState(FILE);
+  const [from, setFrom] = useState(pkg ?? FILE);
   const [text, setText] = useState('');
   // The inputs last read, and of what: those of another source are not shown.
   const [had, setHad] = useState<{ from: string; inputs?: AutomationInputs }>({ from: FILE });
@@ -321,7 +323,7 @@ export const NewAutomationDialog: React.FC<{
             {why('file')}
           </div>
         )}
-        {reading && <Loading />}
+        {reading && packages && <Loading />}
         <InputFields
           inputs={inputs}
           given={{}}
