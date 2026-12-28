@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+// What ends with a key is said before it is ended, in both dialogs that end one:
+// Remove on a key (/keys) and on an agent (/agents). The answers are held back
+// here and given one at a time.
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { SETTLE_MS } from '../data/listEvents';
+import { LiveDataSource } from '../data/LiveDataSource';
+import { click, flushTurns, render, unmountAll } from './helpers';
+
+const KEY = 'key_00000000000000aa';
+const OTHER = 'key_00000000000000bb';
+const AGENT = { id: 'a_0123456789abcdef', name: 'Planner', harness: 'claude', access: 'subscription', mode: 'copy', key_id: KEY };
+const KINDS = ['turn.asked', 'on.registered', 'on.removed', 'runner.enrolled', 'runner.gone', 'runner.reported', 'runner.removed'];
+const OPENAPI = {
+  paths: { '/api/v0/keys': { get: {}, post: {} }, '/api/v0/keys/me': { get: {} }, '/api/v0/keys/{id}': { patch: {}, delete: {} }, '/api/v0/keys/{id}/made': { get: {} } },
+  components: { schemas: { EventFields: { properties: { kind: { anyOf: [{ enum: KINDS }] } } } } },
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const made = (ends: object = {}, goes_on: object = {}) => ({ ends: { keys: [], agents: [], automations: [], ons: [], ...ends }, goes_on: { turns: [], ons: [], ...goes_on } });
+
+const DIALOGS = [
+  ['a key', '/keys', `[data-key="${KEY}"]`, `/keys/${KEY}`],
+  ['an agent', '/agents', `[data-agent="${AGENT.id}"]`, `/agents/${AGENT.id}`],
+] as const;
+
+function service(keyIs: object, kinds = KINDS) {
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+  // Every read of what ends, oldest first, until it is answered.
+  const waiting: ((r: Response) => void)[] = [];
+  const deleted: string[] = [];
+  const read: string[] = [];
+  let openapi: Promise<void> | undefined;
+  let seq = 1;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const path = new URL(url).pathname.replace('/api/v0', '');
+    if (init.method === 'DELETE') {
+      deleted.push(path);
+      return new Response(null, { status: 204 });
+    }
+    read.push(path);
+    if (path === '/openapi.json') {
+      await openapi;
+      const api = structuredClone(OPENAPI);
+      api.components.schemas.EventFields.properties.kind.anyOf[0].enum = kinds;
+      return json(api);
+    }
+    if (path === '/version') return json({ version: 'dev' });
+    if (path === '/sessions') return json({ store: 'st', seq: 1, sessions: [] });
+    if (path === '/events') return new Response(new ReadableStream({ start: (c) => void streams.push(c) }));
+    if (path === '/agents') return json({ agents: [AGENT] });
+    if (path === '/keys/me') return json({ id: OTHER, name: 'me', policy: {} });
+    if (path === '/keys') return json({ keys: [{ id: KEY, name: 'ci', policy: {}, version: 1, inherits: [], ...keyIs }] });
+    if (path.endsWith('/made')) return new Promise<Response>((answer) => waiting.push(answer));
+    return json({ error: `no such API path: ${path}` }, 404);
+  });
+  return {
+    waiting,
+    deleted,
+    read,
+    holdOpenapi: (p: Promise<void>) => void (openapi = p),
+    answer: async (r: Response) => {
+      expect(waiting.length).toBe(1);
+      await act(async () => waiting.shift()!(r));
+      await flushTurns();
+    },
+    send: async (kind: string, more: object = {}) => {
+      await act(async () => streams.forEach((c) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id: `e${++seq}`, seq, kind, time: '2026-12-27T09:00:00Z', session: '', ...more })}\n\n`))));
+      await flushTurns();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_MS)));
+      await flushTurns();
+    },
+  };
+}
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+afterEach(() => {
+  unmountAll();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+it('the API keys page polls no sessions, with a service that tells of no lists either', async () => {
+  const s = service({}, []);
+  window.history.replaceState(null, '', '/keys');
+  await render(<App dataSource={new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 't' })} />);
+  await flushTurns();
+  const before = s.read.filter((p) => p === '/sessions').length;
+  for (let i = 0; i < 4; i++) {
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    await flushTurns();
+  }
+  expect(s.read.filter((p) => p === '/sessions').length).toBe(before);
+});
+
+describe.each(DIALOGS)('Remove on %s', (what, at, row, gone) => {
+  const agent = what === 'an agent';
+  async function open(s = service({})) {
+    window.history.replaceState(null, '', at);
+    const { container: c } = await render(<App dataSource={new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 't' })} />);
+    await flushTurns();
+    // The stream's start has every list read once: not what is looked at here.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_MS)));
+    await flushTurns();
+    await click(c.querySelector(`${row} .act-remove`));
+    await flushTurns();
+    const box = () => c.querySelector('.confirm')!;
+    const go = () => box().querySelector<HTMLButtonElement>('.confirm-go')!;
+    const all = (q: string) => [...box().querySelectorAll(q)].map((x) => x.textContent);
+    return { s, c, box, go, stops: () => all('.form-warn'), facts: () => all('.key-ends > span'), error: () => all('.form-error')[0], loading: () => !!box().querySelector('.loading') };
+  }
+
+  it('waits while what ends is read, then says it and works', async () => {
+    const { s, go, stops, loading, error } = await open();
+    expect([loading(), go().disabled, go().textContent]).toEqual([true, true, 'Remove']);
+    await click(go());
+    expect(s.deleted).toEqual([]);
+    await s.answer(json(made({ automations: ['gap_scan', 'tidy'] })));
+    expect(stops()).toEqual(['This stops 2 automations: gap_scan, tidy.']);
+    expect([loading(), go().disabled, go().textContent, error()]).toEqual([false, false, 'Remove', undefined]);
+    await click(go());
+    await flushTurns();
+    expect(s.deleted).toEqual([gone]);
+  });
+
+  it('says why it could not be read, reads again, and never blocks', async () => {
+    const { s, go, stops, loading, error, box } = await open();
+    await s.answer(json({ error: 'the store is busy' }, 503));
+    expect(error()).toBe('Could not read what ends with this key: the store is busy Read again');
+    expect([loading(), go().disabled, go().textContent]).toEqual([false, false, 'Remove anyway']);
+    await click([...box().querySelectorAll('.form-error button')][0]);
+    // Read again is a read under way like the first.
+    expect([loading(), go().disabled, go().textContent, error()]).toEqual([true, true, 'Remove', undefined]);
+    await s.answer(json({ error: 'your key does not allow this' }, 403));
+    expect(error()).toContain('your key does not allow this');
+    expect(go().textContent).toBe('Remove anyway');
+    await click([...box().querySelectorAll('.form-error button')][0]);
+    await s.answer(json(made({ automations: ['gap_scan'] })));
+    expect([error(), go().textContent]).toEqual([undefined, 'Remove']);
+    expect(stops()).toEqual(['This stops 1 automation: gap_scan.']);
+  });
+
+  it('removes though what ends could not be read', async () => {
+    const { s, go } = await open();
+    await s.answer(json({ error: 'the store is busy' }, 503));
+    await click(go());
+    await flushTurns();
+    expect(s.deleted).toEqual([gone]);
+  });
+
+  it('says what changed while it is open, and what it knew when the next read fails', async () => {
+    const { s, go, stops, error } = await open();
+    await s.answer(json(made({ automations: ['gap_scan'] })));
+    await s.send('automation.added');
+    await s.answer(json(made({ automations: ['gap_scan', 'tidy'] })));
+    expect(stops()).toEqual(['This stops 2 automations: gap_scan, tidy.']);
+    await s.send('automation.removed');
+    await s.answer(json({ error: 'the store is busy' }, 503));
+    expect(error()).toBe('Could not read again what ends with this key, so this is from before: the store is busy Read again');
+    expect(stops()).toEqual(['This stops 2 automations: gap_scan, tidy.']);
+    expect(go().textContent).toBe('Remove anyway');
+  });
+
+  it('reads again when a message of its joins the turn at work', async () => {
+    const { s } = await open();
+    await s.answer(json(made()));
+    await s.send('context.added', { turn: 't_1', added: [{ kind: 'note', note: 1, message: 'm_1', text: 'x' }] });
+    expect(s.waiting.length).toBe(1);
+  });
+
+  it.each(['on.registered', 'on.removed', 'key.created', 'key.revoked', 'turn.asked', 'turn.ended'])('reads again after %s', async (kind) => {
+    const { s } = await open();
+    await s.answer(json(made()));
+    await s.send(kind);
+    expect(s.waiting.length).toBe(1);
+  });
+
+  it('says each thing that ends once, with no start of an automation beside it', async () => {
+    const { s, facts, stops } = await open();
+    const self = agent ? [{ id: AGENT.id, name: 'Planner', key_id: KEY }] : [];
+    const on = (id: string, automation?: string) => ({ id, event: 'timer', session: '', automation });
+    await s.answer(json(made({ agents: self, automations: ['gap_scan'], ons: [on('on_1', 'gap_scan')] })));
+    const goes = agent ? [] : ['Goes on', 'No turn it asked for is running or waiting.'];
+    expect(stops()).toEqual(['This stops 1 automation: gap_scan.']);
+    expect(facts()).toEqual(goes);
+    await s.send('on.registered');
+    await s.answer(json(made({ agents: self, automations: ['gap_scan'], ons: [on('on_1', 'gap_scan'), on('on_2')] })));
+    expect(facts()).toEqual(['Ends', '1 schedule or watch', ...goes]);
+    await s.send('on.registered');
+    await s.answer(json(made({ keys: [{ id: OTHER, name: 'below' }], agents: [...self, { id: 'a_2', name: 'Scout', key_id: 'key_2' }], ons: [on('on_2'), on('on_3')] })));
+    expect(facts()).toEqual(['Ends', `key below, ${OTHER}; agent Scout; 2 schedules or watches`, ...goes]);
+    expect(stops()).toEqual([]);
+  });
+
+  it('says nothing of automations when the service does not name them', async () => {
+    const { s, facts, stops } = await open();
+    await s.answer(json(made({ automations: undefined })));
+    expect(stops()).toEqual([]);
+    expect(facts().slice(0, 2)).toEqual(['Ends', 'Nothing below it.']);
+  });
+});
+
+it('waits on an agent before the service has said that it has keys', async () => {
+  const s = service({});
+  s.holdOpenapi(new Promise(() => undefined));
+  window.history.replaceState(null, '', '/agents');
+  const { container: c } = await render(<App dataSource={new LiveDataSource({ baseUrl: 'http://cockpit.test', token: 't' })} />);
+  await flushTurns();
+  await click(c.querySelector(`[data-agent="${AGENT.id}"] .act-remove`));
+  expect(s.waiting.length).toBe(1);
+  expect(c.querySelector<HTMLButtonElement>('.confirm-go')!.disabled).toBe(true);
+});

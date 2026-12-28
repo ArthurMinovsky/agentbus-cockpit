@@ -20,9 +20,10 @@ import { steerNotes } from './steer';
 // waiting, which only the Machines page shows. sessions: GET /sessions, read
 // by a timer alone, while the stream that keeps it current is down.
 // automations: what the Automations page lists, with when each starts next and
-// its runs. run: the steps of a run open there.
-export type ListName = 'turns' | 'ons' | 'sent' | 'runners' | 'busy' | 'sessions' | 'automations' | 'run';
-const ALL: readonly ListName[] = ['turns', 'ons', 'sent', 'runners', 'busy', 'automations', 'run'];
+// its runs. run: the steps of a run open there. ends: what ends with a key, and
+// the turns that go on, in the confirm that ends one.
+export type ListName = 'turns' | 'ons' | 'sent' | 'runners' | 'busy' | 'sessions' | 'automations' | 'run' | 'ends';
+const ALL: readonly ListName[] = ['turns', 'ons', 'sent', 'runners', 'busy', 'automations', 'run', 'ends'];
 
 // What the Machines page needs besides (tellsMachines). Each is only a reason
 // to read the machines again: join.name on the first two is the asker's own
@@ -38,21 +39,23 @@ export const MACHINE_EVENTS = {
 } as const;
 
 const LISTS: Readonly<Record<string, readonly ListName[]>> = {
-  'turn.asked': ['turns', 'sent', 'busy'],
+  'turn.asked': ['turns', 'sent', 'busy', 'ends'],
   // A runner has the turn, which reads working from here, before its
   // turn.started: its copy may still be made. A control that does not write it
   // is followed all the same (it is not in NEEDED).
-  'turn.taken': ['turns', 'sent', 'busy'],
-  'turn.started': ['turns', 'sent', 'busy'],
-  'turn.ended': ['turns', 'sent', 'busy'],
-  'on.registered': ['ons', 'automations'],
-  'on.removed': ['ons', 'automations'],
+  'turn.taken': ['turns', 'sent', 'busy', 'ends'],
+  'turn.started': ['turns', 'sent', 'busy', 'ends'],
+  'turn.ended': ['turns', 'sent', 'busy', 'ends'],
+  'on.registered': ['ons', 'automations', 'ends'],
+  'on.removed': ['ons', 'automations', 'ends'],
   'on.skipped': ['automations'],
-  'automation.added': ['automations'],
+  'automation.added': ['automations', 'ends'],
   // What starts one ends with its key, or one above it. A key that may not read
   // the ons hears no on.removed of it.
-  'key.revoked': ['automations'],
-  'automation.removed': ['automations'],
+  'key.revoked': ['automations', 'ends'],
+  // An agent's own too: it is made with the agent.
+  'key.created': ['ends'],
+  'automation.removed': ['automations', 'ends'],
   'automation.run.started': ['automations', 'run'],
   'automation.run.ended': ['automations', 'run'],
   'automation.step.started': ['run'],
@@ -73,7 +76,7 @@ const LISTS: Readonly<Record<string, readonly ListName[]>> = {
 export function listsOf(e: CockpitEvent): readonly ListName[] {
   // A message the running turn took in as a note: its own turn leaves the
   // queue with no turn.started and no turn.ended. This event says it was given.
-  if (e.kind === 'context.added') return steerNotes([e]).length > 0 ? ['turns', 'sent', 'busy'] : [];
+  if (e.kind === 'context.added') return steerNotes([e]).length > 0 ? ['turns', 'sent', 'busy', 'ends'] : [];
   const lists = Object.prototype.hasOwnProperty.call(LISTS, e.kind) ? LISTS[e.kind] : [];
   // A step's turn is made after the step started: the run names it from here.
   return e.kind === 'turn.asked' && (e.origin as { kind?: string } | undefined)?.kind === 'automation' ? [...lists, 'run'] : lists;

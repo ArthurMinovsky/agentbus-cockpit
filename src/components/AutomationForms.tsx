@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { policyParts } from '../data/apiKeys';
-import { AutomationInputs, AutomationPlan, AutomationsApi, AutomationSource, AutomationView, givenInputs, inputsOfFile, inputValues, valueText } from '../data/automations';
+import { AutomationInputs, AutomationPlan, AutomationsApi, AutomationSource, AutomationView, givenInputs, inputsOfFile, inputValues, Starts, valueText } from '../data/automations';
 import { newKey } from '../data/jobs';
 import { AutomationSteps } from './AutomationSteps';
 import { Button, FieldLabel, Select, Switch } from './Controls';
 import { Dialog, DialogActions, DialogBody } from './Dialog';
-import { Facts } from './InfoPanel';
 import { Loading, Notice } from './Notice';
 import { ReadError, useRead } from './SecretField';
 
@@ -183,6 +182,18 @@ export const RunDialog: React.FC<{
 
 const FILE = 'file';
 
+// Whose the one to add will be, with which key its runs act, and who hears. What
+// starts it is not known when the key may not read the package: then only what
+// holds for every automation.
+const runsWords = (on: Starts | null | undefined): string[] => {
+  const own = !!(on?.schedule || on?.event);
+  const acts = own ? ` A run that starts by itself acts with your key${on?.call ? ', and one that is called with the key of who calls it' : ''}.` : ' A run acts with the key of who calls it.';
+  return [
+    `It belongs to your key and ends with it.${on ? acts : ''}`,
+    `No session hears the result${on && !on.call ? '' : ", unless an agent calls it: then that agent's session does"}. Read it on this page, under the run.`,
+  ];
+};
+
 export const NewAutomationDialog: React.FC<{
   api: AutomationsApi;
   // What an automation is called here, by its name.
@@ -259,14 +270,15 @@ export const NewAutomationDialog: React.FC<{
   const needWords = (met: boolean | undefined) => missing.filter((n) => n.met === met).map((n) => `${n.what} ${n.name}`).join(', ');
   // One that can be added always shows, whatever it says. It is scrolled to before
   // the button says Add; one that cannot leaves the screen to its refusal.
-  const shown = plan && (plan.valid || plan.package?.steps?.length || plan.lines);
+  const needs = plan?.lines?.allow?.length ? policyParts(plan.lines).allow : '';
+  const shown = plan && (plan.valid || plan.package?.steps?.length || needs);
   const planBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!plan?.valid || !planBox.current) return;
     planBox.current.scrollIntoView?.({ block: 'start' });
     setSeen(plan);
   }, [plan]);
-  const drawn = { inputs, values: 'with' as const, from: !!packages?.length, file: !!packages && from === FILE, lines: !!plan?.lines };
+  const drawn = { inputs, values: 'with' as const, from: !!packages?.length, file: !!packages && from === FILE, lines: !!needs };
   const why = whyAt(refused, drawn);
   return (
     <Dialog title="New automation" onClose={onClose} busy={busy === 'add'} onSubmit={submit} className="agent-form auto-new">
@@ -331,17 +343,23 @@ export const NewAutomationDialog: React.FC<{
             )}
             {needWords(false) && <Notice kind="warn">{`Not here: ${needWords(false)}. It can be added, and a step that needs one fails.`}</Notice>}
             {needWords(undefined) && <Notice kind="warn">{`Your key may not see whether these are here: ${needWords(undefined)}.`}</Notice>}
-            {(plan.key || plan.lines) && <FieldLabel name="Its key" />}
-            {plan.key && <span className="nd-note">{plan.key}</span>}
-            {plan.lines && (
-              <Facts
-                of={[
-                  ['It may', policyParts(plan.lines).allow],
-                  ['It may not', policyParts(plan.lines).forbid],
-                ]}
-              />
+            {needs && (
+              <>
+                <FieldLabel name="Your key must allow" />
+                <span className="nd-note auto-needs">{needs}</span>
+              </>
             )}
             {why('lines')}
+            {plan.valid && (
+              <>
+                <FieldLabel name="Its runs" />
+                {runsWords(plan.package?.on).map((w) => (
+                  <span key={w} className="nd-note">
+                    {w}
+                  </span>
+                ))}
+              </>
+            )}
           </div>
         )}
       </DialogBody>

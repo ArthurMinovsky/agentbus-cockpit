@@ -71,12 +71,15 @@ export interface OpenTurn {
 export interface MadeOn {
   id: string;
   event: string;
+  // The automation it starts.
+  automation?: string;
   session: string;
 }
 
 // GET /api/v0/keys/{id}/made: what a revoke ends, and apart from it what goes on.
+// automations are names; a service before 0.7.6 does not send them.
 export interface KeyMade {
-  ends: { keys: ApiKey[]; agents: { id: string; name: string; key_id: string }[]; ons: MadeOn[] };
+  ends: { keys: ApiKey[]; agents: { id: string; name: string; key_id: string }[]; automations?: string[]; ons: MadeOn[] };
   goes_on: { turns: OpenTurn[]; ons: MadeOn[] };
 }
 
@@ -179,23 +182,26 @@ export function writtenPolicy(text: string): { policy: KeyPolicy } | { why: stri
 // A key's lines as the editor shows them: allow absent stays absent.
 export const policyText = (p: KeyPolicy | undefined) => JSON.stringify(p ?? {}, null, 2);
 
-const LEVELS: Record<string, string> = {
+const WORDS: Record<string, string> = {
   read: 'read',
   write: 'write',
   delete: 'delete',
   send: 'send',
   permissions: 'change permissions',
+  registerOn: 'set a schedule or a watch',
 };
 
 // An action's name in words: startTurn is "start turn".
 const actionWords = (a: string) =>
-  Object.prototype.hasOwnProperty.call(LEVELS, a) ? LEVELS[a] : a.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  Object.prototype.hasOwnProperty.call(WORDS, a) ? WORDS[a] : a.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
 
 function objectWords(on: string): string {
   const at = on.indexOf('::');
   if (at < 0) return on;
   const type = on.slice(0, at).toLowerCase();
   const name = on.slice(at + 2).replace(/^"|"$/g, '');
+  // One that has no name yet.
+  if (!name) return `a new ${type}`;
   if (name === '*' || name === '**') return `every ${type}`;
   return /\*/.test(name) ? `every ${type} matching ${name}` : `${type} ${name}`;
 }
@@ -212,7 +218,8 @@ function ruleWords(r: PolicyRule): string {
     (r.except === undefined || (Array.isArray(r.except) && r.except.every((x) => typeof x === 'string'))) &&
     Object.keys(r).every((k) => k === 'action' || k === 'on' || k === 'except');
   if (!known) return JSON.stringify(r);
-  const on = r.on ? ` on ${objectWords(r.on)}` : '';
+  // What makes a new thing says so itself.
+  const on = r.on && !(r.on.endsWith('::') && /^create|^registerOn$/.test(r.action)) ? ` on ${objectWords(r.on)}` : '';
   const except = r.except?.length ? ` (except ${r.except.map(skipWords).join(', ')})` : '';
   return `${actionWords(r.action)}${on}${except}`;
 }

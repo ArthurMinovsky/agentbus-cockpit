@@ -311,6 +311,16 @@ describe('Remove an agent', () => {
     return said;
   }
 
+  it('asks nothing for one with no key of its own, and removes it', async () => {
+    const made = vi.fn();
+    const removed: string[] = [];
+    const r = await render(<AgentsColumn foot={{ nav: {} }} agents={[agent()]} onRemoveAgent={async (id) => void removed.push(id)} keyMade={made} />);
+    await click(r.container.querySelector('.act-remove'));
+    await click(r.container.querySelector('.confirm-go'));
+    expect(made).not.toHaveBeenCalled();
+    expect(removed).toEqual(['a_1']);
+  });
+
   it('says what goes and that it cannot be undone, and speaks of a home only when it has its own', async () => {
     const undone = 'This cannot be undone.';
     expect(await line('agent')).toEqual(['This removes its key and its own home, and its sessions take no more turns; their history stays.', undone]);

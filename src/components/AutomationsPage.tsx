@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AutomationFacts,
   AutomationsApi,
@@ -19,8 +19,8 @@ import {
 } from '../data/automations';
 import type { ListFeed } from '../data/listEvents';
 import { stateWordOf, turnAtWork, turnState } from '../data/turnState';
-import { follow, PAGE_PATHS, useHash } from '../page';
-import { DataSource } from '../types';
+import { useHash } from '../page';
+import { DataSource, SavedAgent } from '../types';
 import { formatElapsed } from '../data/liveStatus';
 import { formatWhen } from '../utils/format';
 import { useNow } from '../utils/useNow';
@@ -31,7 +31,7 @@ import { Button, NewButton } from './Controls';
 import { ConfirmDialog } from './Dialog';
 import { AutomationIcon, CopyButton, Status } from './Icons';
 import { Facts, InfoPanel, InfoPart, LongText } from './InfoPanel';
-import { KeyLinks, Loading, Notice, OpenKey } from './Notice';
+import { KeyLinks, Loading, Notice } from './Notice';
 import { PageFrame } from './PageFrame';
 import { Row, RowAction, Rows } from './Row';
 import { RunLink } from './RunLink';
@@ -40,7 +40,7 @@ import { ReadError, statusOf, useFollowedRead } from './SecretField';
 // The Automations page (/automations): each file of steps that runs when it is
 // called, on a schedule or when a turn ends, one row each, with when it starts
 // next and how its last run went. A click shows one in the right pane: its
-// steps, its key and its runs. A run opens in place. /automations#<name> is one,
+// steps, the key it belongs to and its runs. A run opens in place. /automations#<name> is one,
 // and /automations#ar_… is a run, open in its automation.
 //
 // It follows the record's events (data/listEvents.ts), never a timer.
@@ -108,7 +108,7 @@ function useSlow(wait: boolean): boolean {
 
 const runStatus = (r: RunFacts) => <Status state={turnState(r.state)} reason={r.error} />;
 
-export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; feed?: ListFeed }> = ({ source, feed, titleOf, onOpenSession, ...foot }) => {
+export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; feed?: ListFeed; agents?: SavedAgent[]; keys?: boolean }> = ({ source, feed, agents, keys, titleOf, onOpenSession, ...foot }) => {
   const [hash, setHash] = useHash();
   const at = hash.slice(1);
   const [api, setApi] = useState<AutomationsApi | null>(null);
@@ -181,7 +181,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
                 actions={
                   <>
                     {working && <RowAction act="stop" name={title} disabled={stopping.has(working)} onClick={() => stop(working)} />}
-                    {a.on?.call && <RowAction act="run" name={title} onClick={() => setStarting(a)} />}
+                    {liveStarts(a.on, a.ended_starts).call && <RowAction act="run" name={title} onClick={() => setStarting(a)} />}
                     <RowAction act="remove" name={title} onClick={() => setRemoving(a)} />
                   </>
                 }
@@ -213,7 +213,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
         <InfoPanel key={drawn.at} title={drawn.name ? drawn.view?.package.title ?? titleOfName(drawn.name) : 'Run'} onClose={close}>
           <ReadError error={pick.error} onAgain={pick.reload} />
           {!drawn.view && !drawn.error && <Notice kind="warn">It is not here now: it was removed, or your key may not read it.</Notice>}
-          {drawn.view && <About of={drawn.view} startsOf={startsOf} />}
+          {drawn.view && <About of={drawn.view} startsOf={startsOf} agent={agents?.find((a) => a.key_id && a.key_id === drawn.view!.key)?.name} keys={keys} />}
           {(drawn.runs || drawn.run) && api && (
             <InfoPart title="Runs">
               <Runs
@@ -277,7 +277,7 @@ export const AutomationsPage: React.FC<FootProps & Sessions & { source: Source; 
         <ConfirmDialog
           className="auto-remove-ask"
           title={`Remove ${removing.title}?`}
-          line="Its runs at work stop, nothing starts it again, and a key of its own ends. Its agents stay. To bring it back, add its file again: copy that from its detail first."
+          line="Its runs at work stop, and nothing starts it again. Its agents and the key it belongs to stay. To bring it back, add its file again: copy that from its detail first."
           action="Remove"
           busyAction="Removing…"
           onConfirm={async () => {
@@ -324,11 +324,15 @@ const Unknown: React.FC<{ why: string }> = ({ why }) => <span title={why}>Not kn
 const RUNS_HIDDEN = 'Your key may not read its runs.';
 const DUE_HIDDEN = 'Your key may not read when.';
 
-// What it is, when it starts and with which key.
+// What it is, when it starts, whose it is and with which key it acts. agent is the
+// one whose key it belongs to, if any.
 const About: React.FC<{
   of: AutomationView;
   startsOf: (on: AutomationFacts['on'], given: Record<string, unknown>) => string | undefined;
-}> = ({ of: v, startsOf }) => {
+  agent?: string;
+  // The service has keys.
+  keys?: boolean;
+}> = ({ of: v, startsOf, agent, keys }) => {
   const say = (of: AutomationFacts['on']) => startsOf(of, givenInputs(v));
   const ended = v.ended_starts ?? [];
   const on = liveStarts(v.package.on, ended);
@@ -353,29 +357,24 @@ const About: React.FC<{
           ['Next start', on.schedule && (formatWhen(v.due) || `Not known: ${DUE_HIDDEN.charAt(0).toLowerCase()}${DUE_HIDDEN.slice(1)}`)],
           ['Last skipped', v.skipped && <KeyLinks text={[formatWhen(v.skipped.due), skipWords(v.skipped)].filter(Boolean).join(': ')} />],
           [
-            'Acts with',
-            (own || on.call) && <>
-              {own && (v.key ? <KeyLink id={v.key} /> : 'A key of its own')}
-              {own && on.call && '. When called: '}
-              {on.call && (own ? 'the key of who calls it' : 'The key of who calls it')}
-            </>,
+            'Belongs to',
+            v.key ? (
+              <>
+                {agent && `The key of ${agent}, `}
+                <code>
+                  <KeyLinks text={v.key} />
+                </code>
+              </>
+            ) : (
+              keys && 'A key your key may not read'
+            ),
           ],
+          ['Acts with', (v.key || keys) && [own && 'That key', on.call && (own ? 'when called, the key of who calls it' : 'The key of who calls it')].filter(Boolean).join('; ')],
           ['Version', `v${v.package.version}`],
           ['Added', formatWhen(v.added)],
         ]}
       />
     </>
-  );
-};
-
-// Its own key, as a link to where its lines are. Its id is on that page.
-const KeyLink: React.FC<{ id: string }> = ({ id }) => {
-  const open = useContext(OpenKey);
-  if (!open) return <Id id={id} />;
-  return (
-    <a className="link-btn" href={`${PAGE_PATHS.keys}#${id}`} onClick={follow(() => open(id))}>
-      Its own key
-    </a>
   );
 };
 
