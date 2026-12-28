@@ -567,8 +567,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // closes, after a remove (agentsKey), and on coming back to the cockpit.
   const [agentsKey, setAgentsKey] = useState(0);
   const [savedAgents, setSavedAgents] = useState<SavedAgent[] | undefined>(undefined);
-  // The first read of the agents, and of the secrets, has failed: the header
-  // names the agent without them.
+  // The last read of the agents, and the first of the secrets, has failed: the
+  // header names the agent without them.
   const [agentsFailed, setAgentsFailed] = useState(false);
   const [secretsFailed, setSecretsFailed] = useState(false);
   // The subscriptions control keeps, for how much of each agent's plan is
@@ -1437,6 +1437,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const loadSaved = useCallback(async () => {
     const list = await dataSource.listAgents!();
     setSavedAgents(list);
+    setAgentsFailed(false);
     return list;
   }, [dataSource]);
   // The agent packages a new agent can start from (PackagePicker).
@@ -1494,7 +1495,11 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     if (!dataSource.listAgents || agentsDialog !== null || (page !== 'cockpit' && page !== 'agents' && page !== 'map' && page !== 'keys' && page !== 'models' && page !== 'automations')) return;
     let active = true;
     dataSource.listAgents().then(
-      (list) => active && setSavedAgents(list),
+      (list) => {
+        if (!active) return;
+        setSavedAgents(list);
+        setAgentsFailed(false);
+      },
       () => active && setAgentsFailed(true)
     );
     return () => {
@@ -2231,6 +2236,25 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       }
     : null;
 
+  // Whether the shown session's own agent was removed. The list of agents
+  // leaves out one this key may not read, so the service is asked for the one
+  // it does not have. A harness's name (a command's, an old default agent's)
+  // is no saved agent.
+  const own = sessionAgent(sessionView ?? undefined);
+  const unlisted = own.id !== own.harness && savedAgents && !agentsFailed && !savedAgents.some((a) => a.id === own.id) ? own.id : '';
+  const [missingAgent, setMissingAgent] = useState('');
+  useEffect(() => {
+    if (!unlisted || !dataSource.agentMissing) return;
+    let active = true;
+    dataSource.agentMissing(unlisted).then(
+      (missing) => active && setMissingAgent(missing ? unlisted : ''),
+      () => active && setMissingAgent('')
+    );
+    return () => {
+      active = false;
+    };
+  }, [dataSource, unlisted, savedAgents]);
+
   // The selected session's apply preview, read as soon as it is picked.
   const selectedWorkspace = selectedRow?.workspace;
   useEffect(() => {
@@ -2683,6 +2707,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           key={pendingKey(sessionView.id)}
           session={sessionView}
           resumable={sessionView.resumable}
+          agentRemoved={unlisted !== '' && missingAgent === unlisted}
           archived={sessionView.archived}
           open={sessionView.open}
           onSend={sendMessage}
