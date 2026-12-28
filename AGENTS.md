@@ -77,9 +77,9 @@ enforces it.
 - **One Save and Reset.** Every page that edits something uses the shared `SaveReset` from
   `Controls.tsx`. The labels are exactly "Save" and "Reset". Reset shows only while there are
   unsaved changes, and puts back what is stored.
-- **One place per kind.** Agents, automations, API keys, models, tokens, integrations, packages, apps and
+- **One place per kind.** Agents, automations, API keys, models, tokens, integrations, packages, tools and
   machines each
-  have their own address (`PAGE_PATHS` in `src/page.ts`; an app is a "program" on screen). Related
+  have their own address (`PAGE_PATHS` in `src/page.ts`; the code calls a tool an "app"). Related
   kinds are sub-panels of one panel, in the left column (`SubPanels` in `PageFrame.tsx`), and the one
   nav lists the panels (`PANELS`, `FootNav.tsx`). Library holds what is
   installed, Packages what can be.

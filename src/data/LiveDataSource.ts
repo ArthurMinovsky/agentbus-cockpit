@@ -648,7 +648,7 @@ export class LiveDataSource implements DataSource {
     return (await res.json()) as AppDef;
   }
 
-  async addApp(def: AppDef): Promise<AppDef> {
+  async addApp(def: AppDef | { from: { package: string } }): Promise<AppDef> {
     const res = await this.request(`${this.baseUrl}/api/v0/tools`, {
       method: 'POST',
       headers: { ...this.headers(), 'Content-Type': 'application/json' },

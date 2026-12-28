@@ -33,9 +33,9 @@ below); the new ones are in `ref/frontend/`.
 1. **One place per kind, few panels.** Each kind has one list. Related
    kinds are sub-panels of one panel, in the left column. No tabs above a
    list. "+ New" is beside the open sub-panel's title. Each keeps its own
-   address. The panels are Cockpit, Library (Agents, Automations, Programs,
+   address. The panels are Cockpit, Library (Agents, Automations, Tools,
    Integrations), Keys (API keys, Models, Tokens), Packages (Agents,
-   Integrations), and Machines (Machines, Turns).
+   Automations, Tools, Integrations), and Machines (Machines, Turns).
    **Installed and installable never mix.** Library holds what is
    installed. Packages is the catalog of what can be.
    **A key is in Keys.** An integration's token too: its row names the
@@ -156,5 +156,5 @@ keeps its remove, since a leaked key must be stoppable.
 | Agent | Yes | Its key and all that ends with that, its own home if it has one, and new turns in its sessions | It cannot |
 | An agent's own key | No | | It ends with its agent, on Agents |
 | Automation | Yes | All that starts it, and its runs at work. The key it belongs to stays | Add its file again |
-| Program | No, for now | | From 0.7.6 programs are packages, added and removed like the others |
+| Tool | No, for now | | One from a package that was removed through the API: add it again from Packages |
 | Package | Nothing to remove | | It is a list of what can be added |

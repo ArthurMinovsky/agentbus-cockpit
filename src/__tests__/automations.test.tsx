@@ -226,10 +226,10 @@ afterEach(() => {
 });
 
 describe('what is set up, and when each starts next', () => {
-  it('lists each with what starts it in words and its next start, between Agents and Programs in the menu', async () => {
+  it('lists each with what starts it in words and its next start, between Agents and Tools in the menu', async () => {
     service();
     const c = await open();
-    expect([...c.querySelectorAll('.pg-list .colbody a')].map((a) => a.textContent).slice(0, 3)).toEqual(['Agents', 'Automations', 'Programs']);
+    expect([...c.querySelectorAll('.pg-list .colbody a')].map((a) => a.textContent).slice(0, 3)).toEqual(['Agents', 'Automations', 'Tools']);
     expect(row(c).querySelector('.row-name')!.textContent).toBe('Daily gap scan');
     expect(row(c).querySelector('.row-line')!.textContent).toBe('Every day at 07:00, Belgrade, or when called');
     expect(cells(row(c))[0]).toBe(formatWhen(DUE));

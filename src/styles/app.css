@@ -152,7 +152,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .prompt { font-size: var(--fs-m); }
 .skill-bar code { font-size: var(--fs-xs); }
 
-/* ---------- Programs: a panel over the right side ---------- */
+/* ---------- A panel over the right side ---------- */
 @keyframes slidein { from { transform: translateX(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
 .switch { display: inline-flex; background: var(--code-bg); border-radius: 0.5rem; padding: 2px; }
 .switch button { padding: 0.25rem 0.75rem; border-radius: 0.375rem; font-size: var(--fs-m); font-weight: 600; color: var(--ink2); }
@@ -282,7 +282,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 /* Agents: what is left of the agent's own plan, as one quiet bar (PlanUsage). No live dot: sessions are live, agents are not. */
 /* Use not known (no number, or the window reset since): an empty track, dimmed, never full. */
 
-/* Programs and guards, in the left column under the agents. */
+/* A panel's sub-panels, in the left column. */
 #agents .col-lab { padding: 0.75rem 0.375rem 0; }
 .prow { display: grid; grid-template-columns: 1fr auto; gap: 0 0.375rem; width: 100%; text-align: left; }
 .pr-n { display: flex; align-items: center; gap: 0.1875rem; min-width: 0; }
@@ -303,7 +303,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .colhead-title .star { font-size: 0.9062rem; margin-right: 0.375rem; }
 .strip.first { margin-top: 0; }
 
-/* Turn foot: the one program line on the left, a check icon with time and cost on the right. */
+/* Turn foot: the one line on the left, a check icon with time and cost on the right. */
 .tb-foot .after { font-size: var(--fs-s); color: var(--ink3); text-align: left; }
 .tb-foot .after.drift { color: var(--amber); }
 .ci { display: inline-block; margin-right: 0.375rem; font-weight: 700; }
@@ -312,7 +312,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .wf-tag { margin-left: 0.375rem; font-size: var(--fs-xs); color: var(--ink3); border-bottom: 1px dotted var(--ink3); }
 .wf-tag:hover { color: var(--ink); }
 
-/* Program view in the right-hand area. */
+/* A view in the right-hand area. */
 .grid td.nw { white-space: nowrap; }
 .pv-code { margin: 0 0 1.25rem; padding: 0.75rem 1.25rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: 0.5rem; font-size: var(--fs-s); line-height: 1.6; white-space: pre; overflow-x: auto; }
 .flow { display: flex; align-items: stretch; gap: 0.375rem; margin: 0.375rem 0 1.25rem; }
@@ -324,7 +324,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .fstep.rerun span { color: var(--green); }
 .farrow { align-self: center; color: var(--ink3); font-size: 1rem; }
 
-/* ---------- programs slide in over the turn panel ---------- */
+/* ---------- slides in over the turn panel ---------- */
 .pr-m { font-size: var(--fs-xs); color: var(--ink3); }
 .pr-m code { font-size: var(--fs-xs); color: var(--ink3); }
 .dim-title { color: var(--ink3); font-weight: 500; }

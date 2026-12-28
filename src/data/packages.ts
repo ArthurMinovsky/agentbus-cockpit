@@ -38,9 +38,13 @@ export const needsOf = (n: PackageNeeds | undefined): Need[] => [
   ...(n?.runner ?? []).map((r) => ({ title: r.name, ...r })),
 ];
 
+// The kinds Add can make, in Library's order.
+export const PACKAGE_KINDS = ['agent', 'automation', 'tool', 'integration'] as const;
+export type PackageKind = (typeof PACKAGE_KINDS)[number];
+
 // One row of GET /api/v0/packages that Add can make.
 export interface CatalogPackage {
-  kind: 'agent' | 'integration';
+  kind: PackageKind;
   package: string;
   title: string;
   summary: string;
@@ -48,13 +52,13 @@ export interface CatalogPackage {
   needs: PackageNeeds;
 }
 
-// The list reply's agents and integrations. Any other kind, such as a policy,
-// makes nothing, so it is left out.
+// The list reply's packages of those kinds. Any other kind, such as a policy,
+// is left out.
 export function catalogOf(data: unknown): CatalogPackage[] {
   const rows = (data as { packages?: unknown } | null)?.packages;
   if (!Array.isArray(rows)) return [];
   return (rows as (Partial<CatalogPackage> | null)[]).flatMap((p) =>
-    p && typeof p.package === 'string' && (p.kind === 'agent' || p.kind === 'integration')
+    p && typeof p.package === 'string' && p.kind && PACKAGE_KINDS.includes(p.kind)
       ? [{ kind: p.kind, package: p.package, title: p.title || p.package, summary: p.summary ?? '', version: num(p.version), needs: p.needs ?? {} }]
       : [],
   );

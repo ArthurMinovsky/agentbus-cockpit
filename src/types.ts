@@ -1016,6 +1016,8 @@ export interface AppRun {
 export interface AppDef extends AppSummary {
   inputs: Record<string, unknown>;
   run: AppRun;
+  // The package it was made from. The list does not say it.
+  from?: MadeFrom;
 }
 
 // How a caller follows and stops a long read of a session's events.
@@ -1146,11 +1148,11 @@ export interface DataSource {
   getSettings?(): Promise<{ created?: string }>;
   // The apps (tools) control serves, for the Apps page. The list carries facts
   // only; getApp reads one app's full definition (GET /api/v0/tools/{name}).
-  // addApp adds a custom app. Each rejects with the API's own words; a source
+  // addApp adds a custom app, or one from its package. Each rejects with the API's own words; a source
   // without these has no Apps page.
   listApps?(): Promise<AppSummary[]>;
   getApp?(name: string): Promise<AppDef>;
-  addApp?(def: AppDef): Promise<AppDef>;
+  addApp?(def: AppDef | { from: { package: string } }): Promise<AppDef>;
   // A source that can start and continue sessions has these. Each rejects with
   // an Error whose message is the API's own words. Starting resolves with the
   // session id and, from the live API, the new turn's id.

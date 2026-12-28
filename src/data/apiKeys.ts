@@ -273,7 +273,7 @@ export function withCopyLines(p: KeyPolicy): KeyPolicy {
 // The four switches under "May": a level each, and in one line what it is of
 // what an agent asks of AgentBus and of integrations (0.7.4's policy/actions.go).
 export const NARROWS = [
-  { action: 'permissions', label: 'Change permissions', what: 'Agents, keys, secrets, machines and programs, and adding or removing integrations.' },
+  { action: 'permissions', label: 'Change permissions', what: 'Agents, keys, secrets, machines and tools, and adding or removing integrations.' },
   { action: 'send', label: 'Send outside', what: 'Messages and posts through an integration.' },
   { action: 'delete', label: 'Delete', what: 'Discarding or closing copies, removing triggers, taking back messages, and deletes through an integration.' },
   { action: 'write', label: 'Write', what: 'Asking other agents, running commands through AgentBus, applying work, and any write through an integration.' },
