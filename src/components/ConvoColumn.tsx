@@ -57,6 +57,8 @@ interface ConvoColumnProps {
   // whether a run still holds the session open.
   resumable?: boolean;
   open?: boolean;
+  // The session's own agent was removed: only a "!" command still runs in it.
+  agentRemoved?: boolean;
   // Given only when the source can continue sessions. Rejects with the API's
   // message. agent is the saved agent a new session's first message goes to
   // (defaultAgent); a session that has an agent keeps it, so its messages
@@ -668,6 +670,10 @@ export function cannotContinue(turns: Turn[]): string {
   return `This ${SESSION} cannot take another message. Start a new one.`;
 }
 
+// The words the service refuses such a turn with.
+const agentRemovedLine = (id: string) =>
+  `This session's agent was removed, so the session takes no more turns. To go on, start a new session and ask its agent to continue from session ${id}.`;
+
 // The props of one turn in the conversation. Each is a plain value or one
 // that keeps its identity while the person types, so TurnBlock renders a
 // turn again only when something about that turn changed.
@@ -1003,6 +1009,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   agentName,
   resumable,
   open,
+  agentRemoved,
   onSend,
   onOpenAgent,
   steers,
@@ -1493,6 +1500,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const turnRunning = active > 0 || turnAtWork(lastState) || !!open;
   const why = !turnRunning && !resumable ? cannotContinue(session.turnsList) : null;
   const canSend = !!onSend && why === null;
+  const footLine = why ?? (agentRemoved ? agentRemovedLine(session.id) : undefined);
   // Stop shows on the running turn whenever it can be stopped, whatever its
   // status line says (starting, working, waiting on a background command or
   // on its asks, no live events yet). One condition:
@@ -2210,9 +2218,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             </button>
           </div>
         </form>
-        {onSend && (why || noSteer) && (
+        {onSend && (footLine || noSteer) && (
           <div className="reply-foot">
-            <span className="reply-why"><KeyLinks text={(why ?? noSteer)!} /></span>
+            <span className="reply-why"><KeyLinks text={(footLine ?? noSteer)!} /></span>
           </div>
         )}
         {sendError && <Notice kind="error">{sendError}</Notice>}
