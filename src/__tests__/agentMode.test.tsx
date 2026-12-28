@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-// The mode moves onto the agent (0.6.15, DESIGN_authority item 2): the agent
-// dialog has Mode, Direct for a new agent (people make the
-// chiefs, which run Direct), always saved as mode; a turn its session gives
+// An agent's mode. The agent form does not ask for it: a new agent is sent with its
+// package's, else Direct, and an edit sends none. A turn its session gives
 // more room than the agent's mode is refused with 409, shown in the API's
 // words with a link to the agent.
 import { act } from 'react';
@@ -10,10 +9,10 @@ import { AgentsDialog } from '../components/AgentsDialog';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { modeRefused } from '../data/agentMode';
-import { AgentCreate } from '../data/packages';
+import { AgentCreate, AgentPackage } from '../data/packages';
 import { createEmptyUsage } from '../data/turns';
 import { AgentFields, Harness, SavedAgent, SessionDetail } from '../types';
-import { click, flush, render, unmountAll } from './helpers';
+import { choose, click, flush, render, unmountAll } from './helpers';
 
 const HARNESSES: Harness[] = [
   { name: 'claude', label: 'Claude Code', found: true, runners: [], access: [{ kind: 'subscription', label: 'Claude subscription', models: ['opus'], any_model: true }] } as Harness,
@@ -25,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const dialog = (p: { edit?: SavedAgent; createAgent?: (f: AgentCreate) => Promise<SavedAgent>; updateAgent?: (id: string, f: AgentFields) => Promise<SavedAgent> }) =>
+const dialog = (p: { pkg?: AgentPackage; edit?: SavedAgent; createAgent?: (f: AgentCreate) => Promise<SavedAgent>; updateAgent?: (id: string, f: AgentFields) => Promise<SavedAgent> }) =>
   render(
     <AgentsDialog
       loadHarnesses={async () => HARNESSES}
@@ -33,58 +32,70 @@ const dialog = (p: { edit?: SavedAgent; createAgent?: (f: AgentCreate) => Promis
       updateAgent={p.updateAgent ?? vi.fn()}
       onClose={() => undefined}
       edit={p.edit}
+      loadPackages={p.pkg && (async () => [p.pkg!])}
+      readPackage={p.pkg && (async () => p.pkg!)}
     />
   );
-const picked = () => document.querySelector('.agent-form [data-mode][aria-checked="true"]')?.getAttribute('data-mode');
-
-describe('the agent dialog’s Mode', () => {
-  it('is Direct for a new agent, with two choices, and its hover says where the edits land', async () => {
-    const r = await dialog({});
-    await flush();
-    expect(picked()).toBe('direct');
-    expect([...document.querySelectorAll('.agent-form [data-mode]')].map((x) => x.textContent)).toEqual(['Direct', 'Copy']);
-    const field = document.querySelector('.agent-form [data-mode]')!.closest('.under')!;
-    const help = 'Direct: its edits land in your folder. Copy: its edits land in a copy of your folder.';
-    expect([...field.querySelectorAll('[data-mode]')].map((x) => x.getAttribute('title'))).toEqual(['Its edits land in your folder.', 'Its edits land in a copy of your folder.']);
-    expect(field.querySelector(':scope > span')!.getAttribute('title')).toBeNull();
-    expect(field.querySelector('[role="radiogroup"]')!.getAttribute('aria-description')).toBe(help);
-    expect(field.querySelector('.nd-note')).toBeNull();
-    r.unmount();
-  });
-
-  it('Edit shows the saved mode; Sandbox, a mode before 0.7.4, shows Copy', async () => {
-    for (const [edit, want] of [
-      [AGENT, 'copy'],
-      [{ ...AGENT, mode: 'direct' }, 'direct'],
-      [{ ...AGENT, mode: 'sandbox' }, 'copy'],
-    ] as Array<[SavedAgent, string]>) {
-      const r = await dialog({ edit });
-      await flush();
-      expect(picked()).toBe(want);
-      r.unmount();
-    }
-  });
-});
-
 const submit = async () =>
   act(async () => {
     document.querySelector('.agent-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
 
-describe('the mode is saved', () => {
-  it('a new agent always sends mode on POST: Direct untouched, or the one picked', async () => {
-    for (const pick of [null, 'copy', 'direct']) {
-      const createAgent = vi.fn(async (f: AgentCreate) => ({ ...f, id: 'ag_new' }) as SavedAgent);
-      const r = await dialog({ createAgent });
-      await flush();
-      if (pick) await click(document.querySelector(`.agent-form [data-mode="${pick}"]`));
-      await submit();
-      expect(createAgent).toHaveBeenCalledTimes(1);
-      expect(createAgent.mock.calls[0][0].mode).toBe(pick ?? 'direct');
-      r.unmount();
-    }
+const PACKAGE = (mode?: string): AgentPackage => ({ kind: 'agent', package: 'worker', version: 1, title: 'Worker', spec: { name: 'Worker', harness: 'claude', access: 'subscription', mode } });
+const noMode = () => {
+  const form = document.querySelector('.agent-form')!;
+  expect(form.querySelector('.ad-setup')).not.toBeNull();
+  expect(form.querySelector('[data-mode], [aria-label="Mode"]')).toBeNull();
+  expect([...form.querySelectorAll('.ad-setup *')].map((x) => x.textContent)).not.toContain('Mode');
+};
+
+describe('the agent form asks for no mode', () => {
+  it('a new agent is sent as Direct', async () => {
+    const createAgent = vi.fn(async (f: AgentCreate) => ({ ...f, id: 'ag_new' }) as SavedAgent);
+    await dialog({ createAgent });
+    await flush();
+    noMode();
+    await submit();
+    expect(createAgent).toHaveBeenCalledTimes(1);
+    expect(createAgent.mock.calls[0][0].mode).toBe('direct');
   });
 
+  // Sandbox is a mode before 0.7.4: a copy.
+  it.each([['copy', 'copy'], ['direct', 'direct'], ['sandbox', 'copy'], [undefined, 'direct']])("one from a package is sent with the package's own: %s", async (mode, want) => {
+    const createAgent = vi.fn(async (f: AgentCreate) => ({ ...f, id: 'ag_new' }) as SavedAgent);
+    await dialog({ createAgent, pkg: PACKAGE(mode) });
+    await flush();
+    await choose(document, 'from', 'package:worker');
+    await flush();
+    noMode();
+    expect(!!document.querySelector('.agent-form [name="box"]')).toBe(want === 'direct');
+    await submit();
+    expect(createAgent.mock.calls[0][0]).toMatchObject({ from: { package: 'worker' }, mode: want });
+  });
+
+  it('back on a harness it is Direct again', async () => {
+    const createAgent = vi.fn(async (f: AgentCreate) => ({ ...f, id: 'ag_new' }) as SavedAgent);
+    await dialog({ createAgent, pkg: PACKAGE('copy') });
+    await flush();
+    await choose(document, 'from', 'package:worker');
+    await flush();
+    await choose(document, 'from', 'harness:claude');
+    await submit();
+    expect(createAgent.mock.calls[0][0].mode).toBe('direct');
+  });
+
+  it.each(['copy', 'direct', 'sandbox', '', undefined])('an edit sends none, so the agent keeps its own: %s', async (mode) => {
+    const updateAgent = vi.fn(async (_id: string, f: AgentFields) => ({ ...f, id: 'ag_b' }) as SavedAgent);
+    await dialog({ edit: { ...AGENT, mode } as SavedAgent, updateAgent });
+    await flush();
+    noMode();
+    await submit();
+    expect(updateAgent).toHaveBeenCalledTimes(1);
+    expect(updateAgent.mock.calls[0][1]).not.toHaveProperty('mode');
+  });
+});
+
+describe('the mode is sent', () => {
   it('a 400 on save shows the API’s text where save errors show, and the dialog stays open', async () => {
     const said = 'mode must be direct or copy';
     const onClose = vi.fn();
@@ -99,18 +110,6 @@ describe('the mode is saved', () => {
     expect(document.querySelector('.agent-form .form-error')?.textContent).toContain(said);
     expect(onClose).not.toHaveBeenCalled();
     r.unmount();
-  });
-
-  it('an edit sends the mode on PUT only when it was changed', async () => {
-    const updateAgent = vi.fn(async (_id: string, f: AgentFields) => ({ ...f, id: 'ag_b' }) as SavedAgent);
-    const e = await dialog({ edit: AGENT, updateAgent });
-    await flush();
-    await submit();
-    expect(updateAgent.mock.calls[0][1]).not.toHaveProperty('mode');
-    await click(document.querySelector('.agent-form [data-mode="direct"]'));
-    await submit();
-    expect(updateAgent).toHaveBeenLastCalledWith('ag_b', expect.objectContaining({ mode: 'direct' }));
-    e.unmount();
   });
 
   it('the live source sends mode in the body', async () => {

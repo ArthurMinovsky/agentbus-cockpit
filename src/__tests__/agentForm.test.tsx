@@ -28,6 +28,7 @@ const REVIEWER: AgentPackage = {
   spec: { name: 'reviewer-agent', harness: '$inputs.harness', access: 'subscription', model: 'sonnet', mode: 'copy', description: 'Reads a change.' },
 };
 const NOTES: AgentPackage = { kind: 'agent', package: 'notes', version: 1, title: 'Release notes', spec: { harness: 'claude', access: 'subscription', model: 'opus', mode: 'direct', description: 'Writes notes.' } };
+const DIRECT_REVIEWER: AgentPackage = { ...REVIEWER, spec: { ...REVIEWER.spec, mode: 'direct' } };
 const PACKAGES = [REVIEWER, NOTES];
 
 const ROOT: ApiKey = { id: 'key_00000000000000aa', name: 'first key', policy: {}, version: 1, inherits: [] };
@@ -125,9 +126,8 @@ describe('the help', () => {
   const described = (sel: string) => q(sel)!.getAttribute('aria-description');
 
   it('is on a control that is clear from itself, and on a label only where that is not enough', async () => {
-    await form();
+    await form({ readPackage: async () => DIRECT_REVIEWER });
     await choose(document, 'from', 'package:reviewer');
-    await click(q('[data-mode="direct"]'));
     const labels = [...document.querySelectorAll('.agent-form .ad-set span[title]')].filter((x) => !x.matches('.nd-seg'));
     expect(labels.map((l) => l.textContent)).toEqual(['From', 'Name', 'Model (optional)', 'Home', 'Its key may']);
     // Every choice says itself: each option its own, or the group for all.
@@ -157,7 +157,6 @@ describe('the help', () => {
     expect(described('[name="name"]')).toBe('What the agent is called. It follows From until you type one.');
     expect(described('[aria-label="Access"]')).toContain('How it reaches its model');
     expect(described('[name="model"]')).toContain('type a model id');
-    expect(described('[aria-label="Mode"]')).toContain('Copy: its edits land in a copy of your folder.');
     expect(described('[aria-label="Home"]')).toContain('cannot change after');
     expect(described('.may-list')).toContain('What its key allows');
   });
@@ -173,14 +172,14 @@ describe('the help', () => {
 
 describe('Setup', () => {
   it.each([undefined, { id: 'a_1', name: 'Rex', harness: 'claude', access: 'subscription', mode: 'direct' } as SavedAgent])(
-    'holds the box, the mode and the home, in that order, between Description and the key: %#',
+    'holds the box and the home, in that order, between Description and the key: %#',
     async (edit) => {
       await form(edit && { edit: { ...edit, key_id: ROOT.id } });
       const setup = q('[role="group"][aria-label="Setup"]')!;
       expect(setup.previousElementSibling!.querySelector('[name="description"]')).not.toBeNull();
       expect(setup.nextElementSibling!.classList).toContain('agent-key');
       expect([...setup.children].map((x) => x.querySelector('[role="radiogroup"], [role="switch"], .ad-fixed')?.textContent ?? x.textContent)).toEqual([
-        'Setup', 'Runs in a box', 'DirectCopy', edit ? 'Mine' : "MineThe agent's own",
+        'Setup', 'Runs in a box', edit ? 'Mine' : "MineThe agent's own",
       ]);
     },
   );
@@ -188,30 +187,27 @@ describe('Setup', () => {
 
 describe('a choice', () => {
   // Everything above a control: each field before its own, and its own up to it.
-  // The box is above the mode, and only a Direct agent has its switch: a choice of
-  // mode shows or hides that row, and nothing else above it.
-  const above = (el: Element, what: string) => {
+  const above = (el: Element) => {
     const all = [...document.querySelectorAll('.agent-form .ad-set *')];
-    return all.slice(0, all.findIndex((x) => x === el)).filter((x) => !x.contains(el) && !(what === 'mode' && x.closest('.box-row')))
+    return all.slice(0, all.findIndex((x) => x === el)).filter((x) => !x.contains(el))
       .map((x) => [x.outerHTML, (x as HTMLInputElement).value]);
   };
 
   it.each([
     ['access', '[data-access="api"]'], ['access', '[data-access="openrouter"]'], ['harness', '[data-harness="codex"]'],
-    ['mode', '[data-mode="copy"]'], ['mode', '[data-mode="direct"]'], ['box', '[name="box"]'],
+    ['box', '[name="box"]'],
     ['switch', '[name="may-write"]'], ['view', '[data-view="lines"]'], ['setup', '[data-home="agent"]'],
-  ])('of %s changes nothing above it: %s', async (what, sel) => {
-    await form({ secrets: [], saveSecret: { put: vi.fn(), onSaved: vi.fn(), onStale: vi.fn() } });
+  ])('of %s changes nothing above it: %s', async (_what, sel) => {
+    await form({ readPackage: async () => DIRECT_REVIEWER, secrets: [], saveSecret: { put: vi.fn(), onSaved: vi.fn(), onStale: vi.fn() } });
     await choose(document, 'from', 'package:reviewer');
-    if (sel === '[name="box"]' || sel === '[data-mode="copy"]') await click(q('[data-mode="direct"]'));
     // The group itself is where the choice is made; what is above it stays.
     const at = q(sel)!.closest('[role="radiogroup"], [role="switch"]')!;
-    const before = above(at, what);
+    const before = above(at);
     const now = document.querySelector('.agent-form')!.innerHTML;
     await click(q(sel));
     await flush();
     expect(document.querySelector('.agent-form')!.innerHTML).not.toBe(now);
-    expect(above(at, what)).toEqual(before);
+    expect(above(at)).toEqual(before);
   });
 });
 
@@ -219,10 +215,10 @@ describe('a change of From', () => {
   it("takes back all the last package filled in, its key's lines too", async () => {
     const { create } = await form();
     await choose(document, 'from', 'package:reviewer');
-    expect([value('model'), value('description'), picked('mode')]).toEqual(['sonnet', 'Reads a change.', 'copy']);
+    expect([value('model'), value('description')]).toEqual(['sonnet', 'Reads a change.']);
     expect(q('[name="may-send"]')!.getAttribute('aria-checked')).toBe('false');
     await choose(document, 'from', 'harness:codex');
-    expect([value('model'), value('description'), picked('mode')]).toEqual(['', '', 'direct']);
+    expect([value('model'), value('description')]).toEqual(['', '']);
     expect(q('[name="may-send"]')!.getAttribute('aria-checked')).toBe('true');
     await submit();
     expect(create.mock.calls[0][0]).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
@@ -232,13 +228,11 @@ describe('a change of From', () => {
     await form();
     await choose(document, 'from', 'package:reviewer');
     await type(field('description'), 'My own words.');
-    await click(q('[data-mode="direct"]'));
     await choose(document, 'from', 'package:notes');
-    expect([value('model'), value('description'), picked('mode')]).toEqual(['opus', 'My own words.', 'direct']);
+    expect([value('model'), value('description')]).toEqual(['opus', 'My own words.']);
     await type(field('model'), 'typed-one');
-    await click(q('[data-mode="copy"]'));
     await choose(document, 'from', 'harness:claude');
-    expect([value('model'), value('description'), picked('mode')]).toEqual(['typed-one', 'My own words.', 'copy']);
+    expect([value('model'), value('description')]).toEqual(['typed-one', 'My own words.']);
     // A model of Claude's own is none of Codex's. The next package may fill it again.
     await choose(document, 'from', 'harness:codex');
     expect(value('model')).toBe('');
@@ -252,10 +246,8 @@ describe('a change of From', () => {
     await type(field('description'), '');
     await type(field('model'), 'x');
     await type(field('model'), '');
-    await click(q('[data-mode="copy"]'));
-    await click(q('[data-mode="direct"]'));
     await choose(document, 'from', 'package:reviewer');
-    expect([value('model'), value('description'), picked('mode')]).toEqual(['sonnet', 'Reads a change.', 'copy']);
+    expect([value('model'), value('description')]).toEqual(['sonnet', 'Reads a change.']);
   });
 
   it('keeps the access the person chose where the new harness has it, and an access picked keeps the harness', async () => {
@@ -285,15 +277,15 @@ describe('the harness under From', () => {
 });
 
 describe('the box', () => {
-  it('is on, with its switch under Direct, and says the risk only while it is off', async () => {
+  it('is on, with its switch for a Direct agent, and says the risk only while it is off', async () => {
     await form();
-    const mode = () => q('[data-mode]')!.closest('.nd-field')!;
-    expect(mode().querySelector('[name="box"]')!.getAttribute('aria-checked')).toBe('true');
+    const setup = () => q('.ad-setup')!;
+    expect(setup().querySelector('[name="box"]')!.getAttribute('aria-checked')).toBe('true');
     expect(q('.box-warn')).toBeNull();
     await click(q('[name="box"]'));
-    expect(mode().querySelector('.box-warn')!.textContent).toBe('With no box, its commands can write outside your folder.');
-    // Asked for, it stays in sight in a copy, where it does nothing: it would be sent.
-    await click(q('[data-mode="copy"]'));
+    expect(setup().querySelector('.box-warn')!.textContent).toBe('With no box, its commands can write outside your folder.');
+    // Turned off, it stays in sight for a package that works in a copy: it would be sent.
+    await choose(document, 'from', 'package:reviewer');
     expect(q('.box-warn')).toBeNull();
     await click(q('[name="box"]'));
     expect(q('[name="box"]')).toBeNull();
