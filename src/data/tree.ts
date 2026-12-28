@@ -74,11 +74,17 @@ export function askerOf(s: Pick<SessionSummary, 'origin'>): string | undefined {
   return startedForOther(s) ? s.origin!.session || undefined : undefined;
 }
 
-// A session the person started: not for something else, and not a command. The
-// Sessions list shows only these.
+// A session a person started: not for something else, and not a command.
 export function startedByPerson(s: Pick<SessionSummary, 'origin' | 'agent' | 'first_agent'>): boolean {
   if (startedForOther(s)) return false;
   return (s.first_agent || s.agent) !== SHELL;
+}
+
+// A session you started: a person did, and it was with your key. The Sessions
+// list shows only these. The service says whose it is (mine); a recorded file
+// has one person and says nothing.
+export function startedByYou(s: Pick<SessionSummary, 'origin' | 'agent' | 'first_agent' | 'mine'>): boolean {
+  return startedByPerson(s) && s.mine !== false;
 }
 
 // A session that runs a command (its agent is the shell).

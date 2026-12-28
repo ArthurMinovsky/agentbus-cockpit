@@ -292,6 +292,9 @@ export interface SessionSummary {
   // True when the service can take a next message for this session
   // (POST /api/v0/turns with session).
   resumable?: boolean;
+  // Whether the key the cockpit is signed in with started the session, as the
+  // service works it out. Absent in the recorded files, which know no keys.
+  mine?: boolean;
   // True when the session is archived (PATCH archived: true): hidden from the
   // default list. It can still take a turn, so the cockpit still offers Send.
   // From 0.7.2 its home and its copy are removed (data/lifecycle.ts).

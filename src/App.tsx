@@ -46,7 +46,7 @@ import { applyList, countedIn, isNewerList, ListCursor, StreamedCost, streamedCo
 import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveStatus';
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
-import { goesWith, runningAsks, sessionTitle, startedByPerson, workTree } from './data/tree';
+import { goesWith, runningAsks, sessionTitle, startedByYou, workTree } from './data/tree';
 import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
@@ -604,8 +604,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const settledSaid = useMemo(() => archiveSaid.filter((s) => s.settled !== undefined), [archiveSaid]);
   const saved = useMemo(() => withSaid(allSessions ?? [], settledSaid), [allSessions, settledSaid]);
   const sessions = useMemo(() => withSaid(allSessions ?? [], archiveSaid), [allSessions, archiveSaid]);
-  // The list shows only the sessions the person started (his rule,
-  // 2026-12-09): a session another session asked for, a command included, sits
+  // The list shows only the sessions your key started (data/tree.ts): a
+  // session another session asked for, a command included, sits
   // under its asker in the tree of asks (data/tree.ts) and is reached from it
   // and from the map. One a step of an automation opened is reached from its run. This is a view filter: the full sessions set still backs
   // selection, titles and the convo. The list can be cut to one agent's
@@ -617,12 +617,12 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   useEffect(() => {
     if (listAgent !== null && savedAgents && !savedAgents.some((a) => a.id === listAgent)) setListAgent(null);
   }, [listAgent, savedAgents]);
-  const ofListAgent = (s: SessionSummary) => startedByPerson(s) && (listAgent === null || s.first_agent_id === listAgent);
+  const ofListAgent = (s: SessionSummary) => startedByYou(s) && (listAgent === null || s.first_agent_id === listAgent);
   const personSessions = useMemo(
     () => sessions.filter((s) => ofListAgent(s) && (showArchived || !s.archived)),
     [sessions, showArchived, listAgent]
   );
-  // The session the cockpit opens first: the newest one the person started.
+  // The session the cockpit opens first: the newest one you started.
   const openFirst = personSessions[0];
   // How many of the listed sessions are set aside, so the list offers the
   // "Show archived" toggle only when there is something behind it.
@@ -1259,7 +1259,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   useListRead(feed, 'sessions', sessionsPolled ? pollSessions : undefined, SESSIONS_POLL_MS, false);
 
   // The agent "+ New" in Sessions starts on when none is picked: the saved
-  // agent the newest session the person started ran on, or the first saved
+  // agent the newest session you started ran on, or the first saved
   // agent while there is no session. A hidden asked child does not set it.
   const usualAgentId = openFirst ? savedAgents?.find((a) => a.id === openFirst.first_agent_id)?.id : savedAgents?.[0]?.id;
   // After any list change, keep the session if it still exists; otherwise
