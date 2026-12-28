@@ -76,7 +76,7 @@ button for it, so people using the cockpit never land there.
 - **The agent's mode says where its edits land.** A Direct agent works in your folder itself. A Copy
   agent works in its own copy, and **Apply** brings its changes in. The agent form does not ask for
   the mode. A new agent has its package's, or is Direct, and an edit keeps the one it has. Copy and
-  Apply are planned to leave in 0.7.8.
+  Apply are planned to leave in 0.7.7.
 - **Sessions lists the sessions you started, newest first.** The map also shows the ones your agents
   opened.
 - **Each session has one agent.** While it works, a message reaches it at its next step. A long
