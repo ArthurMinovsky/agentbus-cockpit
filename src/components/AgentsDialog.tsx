@@ -1,4 +1,4 @@
-import { anySet, ApiKey, ApiKeysApi, BoxAt, boxChange, boxless, isStale, KeyPolicy, linesByDefault, LinesAt, linesNow, NOTHING_SET, policyWords, samePolicy, SetLines } from '../data/apiKeys';
+import { anySet, ApiKey, ApiKeysApi, BoxAt, boxChange, boxless, isStale, KeyPolicy, LinesAt, linesNow, NOTHING_SET, policyWords, samePolicy, SetLines } from '../data/apiKeys';
 import { AgentKey, notListed, useAgentKey } from './ApiKeys';
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Button, Combo, ComboChoice, FieldLabel, Option, Seg, Select, Switch } from "./Controls";
@@ -441,7 +441,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   // its own half-done save, unless someone changed them since.
   const startOf = (held: KeyPolicy): LinesAt =>
     !form?.wrote ? { policy: held, at: boxOf(edit) } : samePolicy(held, form.wrote.to.policy) ? form.wrote.from : { policy: held, at: form.wrote.to.at };
-  const base = editing ? startOf(key.k?.policy ?? {}) : { policy: linesByDefault(mode, pkg?.needs?.policy), at: boxOf() };
+  const base = editing ? startOf(key.k?.policy ?? {}) : { policy: pkg?.needs?.policy ?? {}, at: boxOf() };
   const set = form?.lines ?? NOTHING_SET;
   const now: BoxAt = { box: form?.box ?? edit?.box ?? "", mode };
   const lines = linesNow(set, base, now);

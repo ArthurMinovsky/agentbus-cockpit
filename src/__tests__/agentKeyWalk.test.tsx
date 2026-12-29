@@ -123,8 +123,7 @@ function service(policy: KeyPolicy, agent: Partial<SavedAgent>) {
     call('agent');
     const body = f as { policy?: KeyPolicy; from?: { package: string }; mode?: string };
     const pkg = PACKAGES.find((p) => p.package === body.from?.package);
-    const mode = body.mode ?? pkg?.spec.mode;
-    at.made = body.policy ?? pkg?.needs?.policy ?? (mode === 'copy' ? { forbid: COPY } : {});
+    at.made = body.policy ?? pkg?.needs?.policy ?? {};
     return { ...body, id: 'a_new' } as unknown as SavedAgent;
   };
   return { at, api, update, create };
@@ -164,7 +163,7 @@ async function walk(seed: number, editing: boolean) {
     const now = { box, mode };
     const pkg = PACKAGES.find((p) => p.package === from)?.needs?.policy;
     const was = startOf(key);
-    let p = editing ? was.p : (pkg ?? (mode === 'copy' ? { forbid: COPY } : {}));
+    let p = editing ? was.p : (pkg ?? {});
     p = typed ? turned(typed.lines!, typed.at, now) : turned(p, was.at, now);
     for (const l of LEVELS) if (given[l] !== undefined) p = switched(p, l, given[l], box !== '' && mode !== 'copy');
     return p;

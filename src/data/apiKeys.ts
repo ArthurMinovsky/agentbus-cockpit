@@ -271,18 +271,13 @@ export function policyParts(p: KeyPolicy | undefined): { allow: string; forbid?:
   return { allow: (part(p?.allow) ?? 'all its maker may') || 'nothing', forbid: part(p?.forbid) || undefined };
 }
 
-// What a Copy agent's key loses when nobody says its lines (the service's
-// policy.CopyLines). A sent policy replaces them, so a narrowed one holds them
-// too. It goes when Copy goes.
-export const COPY_LINES: readonly PolicyRule[] = [{ action: 'permissions' }, { action: 'applyWorkspace' }];
-
 // The four switches under "May": a level each, and in one line what it is of
 // what an agent asks of AgentBus and of integrations (0.7.4's policy/actions.go).
 export const NARROWS = [
   { action: 'permissions', label: 'Change permissions', what: 'Agents, keys, secrets, machines and tools, and adding or removing integrations.' },
   { action: 'send', label: 'Send outside', what: 'Messages and posts through an integration.' },
-  { action: 'delete', label: 'Delete', what: 'Discarding or closing copies, removing triggers, taking back messages, and deletes through an integration.' },
-  { action: 'write', label: 'Write', what: 'Asking other agents, running commands through AgentBus, applying work, and any write through an integration.' },
+  { action: 'delete', label: 'Delete', what: 'Removing triggers, taking back messages, and deletes through an integration.' },
+  { action: 'write', label: 'Write', what: 'Asking other agents, running commands through AgentBus, and any write through an integration.' },
 ] as const;
 
 export type Narrow = (typeof NARROWS)[number]['action'];
@@ -347,11 +342,6 @@ export function withNoBox(p: KeyPolicy, noBox: boolean): KeyPolicy {
   });
   return { ...p, forbid: forbid.filter((r, i) => forbid.findIndex((x) => lineText(x) === lineText(r)) === i) };
 }
-
-// The lines the service gives a new agent's key when none are sent: its
-// package's, else for Copy its two.
-export const linesByDefault = (mode: string, ofPackage: KeyPolicy | undefined): KeyPolicy =>
-  ofPackage ?? (mode === 'copy' ? { forbid: [...COPY_LINES] } : {});
 
 const lineText = (r: unknown): string =>
   isObject(r) ? JSON.stringify(Object.keys(r).filter((k) => !(k === 'except' && Array.isArray(r.except) && !r.except.length)).sort().map((k) => [k, r[k]])) : JSON.stringify(r);

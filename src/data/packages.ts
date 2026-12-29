@@ -120,7 +120,7 @@ export type AgentFromPackage = Partial<AgentFields> & {
 };
 
 // policy is the whole of its key's lines. Absent, the service gives the
-// package's, or a Copy agent's two.
+// package's.
 export type AgentCreate = (AgentFields | AgentFromPackage) & { policy?: KeyPolicy };
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
