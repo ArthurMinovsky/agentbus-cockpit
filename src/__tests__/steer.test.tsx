@@ -170,10 +170,11 @@ describe('steer', () => {
     let notes: SessionNotes = {};
     const turns = [turn(1), turn(2, { state: 'working' })];
     const getMessage = async (): Promise<MessageState> => ({ state: 'delivered', deliveredTo: 'T2' });
-    // The first read of the turn's notes fails.
-    const onDelivered = vi.fn(async (_s: string, t: string) => {
+    // The first ask fails.
+    const onDelivered = vi.fn(async (_s: string, t: string): Promise<boolean> => {
       if (onDelivered.mock.calls.length === 1) throw new Error('busy');
       notes = addNotes(notes, [noteEvent(t, 'm_abc', 'also check the tests')]);
+      return false;
     });
     const Column = () => (
       <ConvoColumn session={session(turns)} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} onSend={async () => STEERED('offered', 'pending')} getMessage={getMessage} notes={notes} onDelivered={onDelivered} pending={pending} onPending={(u) => void (pending = u(pending))} keyed />
@@ -212,17 +213,17 @@ describe('steer', () => {
     r.unmount();
   });
 
-  it('a delivered message whose turn is among the earlier ones not read is not left at the end', async () => {
+  it.each([[true, []], [false, ['pending']]])('a delivered message leaves the end only when its turn is an earlier one (%s)', async (earlier, left) => {
     vi.useFakeTimers();
     let pending: Pending[] = [{ key: 'k', prompt: 'and the docs', state: 'pending', message: 'm_abc', turn: 'T4', turnsAtSend: 2 }];
-    const onDelivered = vi.fn(async () => undefined);
+    const onDelivered = vi.fn(async () => earlier);
     const Column = () => (
       <ConvoColumn session={session([turn(60)])} older selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} getMessage={async () => ({ state: 'delivered', deliveredTo: 'T2' })} onDelivered={onDelivered} pending={pending} onPending={(u) => void (pending = u(pending))} keyed />
     );
     const r = await render(<Column />);
     await act(async () => void (await vi.advanceTimersByTimeAsync(QUEUED_POLL_MS)));
-    expect(pending).toEqual([]);
-    expect(onDelivered).not.toHaveBeenCalled();
+    expect(pending.map((p) => p.state)).toEqual(left);
+    expect(onDelivered).toHaveBeenCalledWith('s', 'T2');
     r.unmount();
   });
 
@@ -300,7 +301,7 @@ describe('steer', () => {
       } as never),
     ];
     const t = turn(2, { detail: turnDetail(events) });
-    const r = await render(<ConvoColumn session={session([turn(1), t])} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} />);
+    const r = await render(<ConvoColumn session={session([turn(1), t])} selectedTurn={null} onSelectTurn={() => {}} agents={AGENTS} notes={addNotes({}, events)} />);
     const notes = Array.from(r.container.querySelectorAll('.m-steer'));
     expect(notes.map((n) => n.getAttribute('data-message'))).toEqual(['m_abc', null, 'm_def']);
     expect(notes[0].querySelector('.m-origin')?.textContent).toBe('Steer from you · message m_abc');

@@ -585,6 +585,8 @@ export interface QueuedTurn {
   ended: boolean;
   failed: boolean;
   why?: string;
+  // The seq of its turn.started, once it started: its place in the record.
+  startedSeq?: number;
 }
 
 // GET /api/v0/turns/<turn>/calls/<exchange>: what one model call sent, split into

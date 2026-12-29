@@ -49,7 +49,7 @@ import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
-import { listsOf, useListFeed, useListRead } from './data/listEvents';
+import { listsOf, useListFeed, useListRead, READ_TRIES } from './data/listEvents';
 import { machineName, manyMachines } from './data/machines';
 import { agentHome } from './data/agentHome';
 import { useQueue } from './data/useJobs';
@@ -77,6 +77,7 @@ import {
   SubscriptionList,
   Turn,
   TurnDetail,
+  TurnList,
   VersionInfo,
   TurnText,
 } from './types';
@@ -657,22 +658,55 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       return next === held ? cur : { ...cur, [sessionId]: next };
     });
   }, []);
-  // Reads the notes of these turns: from the oldest one's start, up to before.
-  const readNotes = useCallback(
-    async (sessionId: string, rows: Turn[], store?: string, before?: number) => {
-      if (!dataSource.getNotes || rows.length === 0) return;
-      const starts = rows.flatMap((t) => (t.startedSeq ? [t.startedSeq] : []));
-      holdNotes(sessionId, await dataSource.getNotes(sessionId, starts.length > 0 ? { store, from: Math.min(...starts), before } : undefined));
-    },
-    [dataSource, holdNotes]
-  );
-  // A sent message was given to this turn, and no event said so here: read it.
+  // The one place that lists a session's turns for the screen, and so the one
+  // that reads their notes: each turn's once, and again when its state changed or
+  // events may have been missed since (feed.missed). notes ends when every turn
+  // listed has had its read, or that read failed; it never rejects.
+  const notesRead = useRef(new Map<string, { key: string; read: Promise<void> }>());
+  const listTurns = useRef<(sessionId: string, older?: boolean) => Promise<{ list: TurnList; notes: Promise<unknown> }>>(null!);
+  listTurns.current = async (sessionId, older) => {
+    const list = await (older && dataSource.getOlderTurns ? dataSource.getOlderTurns(sessionId) : dataSource.getTurns(sessionId));
+    if (!dataSource.getNotes) return { list, notes: Promise.resolve() };
+    const reads = notesRead.current;
+    // One not started was given nothing. A source with no seqs reads them all.
+    const started = list.turns.filter((t) => t.startedSeq);
+    const rows = started.length > 0 ? started : list.turns;
+    const keyOf = (t: Turn) => `${list.store} ${feed.missed()} ${t.state}`;
+    const due = rows.filter((t) => reads.get(`${sessionId}\n${t.id}`)?.key !== keyOf(t));
+    if (due.length > 0) {
+      const range = started.length > 0 ? { store: list.store, from: due[0].startedSeq, before: rows[rows.indexOf(due[due.length - 1]) + 1]?.startedSeq } : undefined;
+      const read = dataSource.getNotes(sessionId, range).then(
+        (events) => {
+          readTries.current.delete(sessionId);
+          holdNotes(sessionId, events);
+        },
+        (err) => {
+          console.warn(`Reading the notes of ${sessionId} failed:`, err);
+          for (const t of due) if (reads.get(`${sessionId}\n${t.id}`)?.read === read) reads.delete(`${sessionId}\n${t.id}`);
+          retryTurns.current(sessionId, false);
+        }
+      );
+      for (const t of due) reads.set(`${sessionId}\n${t.id}`, { key: keyOf(t), read });
+    } else readTries.current.delete(sessionId);
+    return { list, notes: Promise.all(rows.map((t) => reads.get(`${sessionId}\n${t.id}`)?.read)) };
+  };
+  // The service says this turn was given a sent message, and no note held says
+  // so. True: the turn is before the oldest one loaded, by the record's order,
+  // so the message shows there. Else the turns are listed again, which reads
+  // this one's notes.
   const readGiven = useCallback(
-    async (sessionId: string, turnId: string) => {
-      const s = shownRef.current;
-      if (s?.session.id === sessionId) await readNotes(sessionId, s.session.turnsList.filter((t) => t.id === turnId), s.cursor.store);
+    async (sessionId: string, turnId: string): Promise<boolean> => {
+      const rows = () => (shownRef.current?.session.id === sessionId ? shownRef.current.session.turnsList : []);
+      if (!rows().some((t) => t.id === turnId)) {
+        const at = (await dataSource.queuedTurn?.(sessionId, turnId))?.startedSeq;
+        const oldest = rows().find((t) => t.startedSeq)?.startedSeq;
+        if (at && oldest && at < oldest) return true;
+      }
+      notesRead.current.delete(`${sessionId}\n${turnId}`);
+      refreshTurns.current(sessionId);
+      return false;
     },
-    [readNotes]
+    [dataSource]
   );
   // Events of the selected session that arrive while its turns load.
   const streamedRef = useRef<CockpitEvent[] | null>(null);
@@ -786,7 +820,26 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The next try of a failed read of the turns, by session. None starts once
   // the app is gone (Sign out), nor does a read that waited for another.
   const turnsRetry = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const readTries = useRef(new Map<string, number>());
   const mounted = useRef(false);
+  // Lists the shown session's turns again a while after a read of them or of
+  // their notes failed: READ_TRIES times in a row at most, or, for the list
+  // itself, as long as a turn runs.
+  const retryTurns = useRef<(sessionId: string, whileRunning: boolean) => void>(() => {});
+  retryTurns.current = (sessionId, whileRunning) => {
+    if (!mounted.current || turnsRetry.current.has(sessionId)) return;
+    const tries = (readTries.current.get(sessionId) ?? 0) + 1;
+    readTries.current.set(sessionId, tries);
+    turnsRetry.current.set(
+      sessionId,
+      setTimeout(() => {
+        turnsRetry.current.delete(sessionId);
+        const s = shownRef.current;
+        if (s?.session.id !== sessionId) return;
+        if (tries < READ_TRIES || (whileRunning && s.session.turnsList.some((t) => turnAtWork(t.state)))) refreshTurns.current(sessionId);
+      }, TURN_END_POLL_MS)
+    );
+  };
   useEffect(() => {
     mounted.current = true;
     const retries = turnsRetry.current;
@@ -812,14 +865,13 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       return;
     }
     reads.set(sessionId, { again: false, older: null });
-    const read = older && dataSource.getOlderTurns ? dataSource.getOlderTurns(sessionId) : dataSource.getTurns(sessionId);
-    read
-      .then(async (list) => {
+    listTurns
+      .current(sessionId, !!older)
+      .then(async ({ list, notes }) => {
         if (older) {
-          // Their notes first, so a turn shows with what it was given.
-          const held = new Set(shownRef.current?.session.turnsList.map((t) => t.id));
-          const oldest = shownRef.current?.session.turnsList.find((t) => t.startedSeq)?.startedSeq;
-          await readNotes(sessionId, list.turns.filter((t) => !held.has(t.id)), list.store, oldest).catch((err) => console.warn(`Reading the notes of ${sessionId} failed:`, err));
+          // Their notes first, so a turn shows with what it was given; but a
+          // read that hangs holds no turn back.
+          await Promise.race([notes, new Promise((done) => setTimeout(done, SLOW_OPEN_MS))]);
           // An older page: the list's cursor is the newest page's, as it was
           // read before; the rows shown gain the older ones.
           setShown((s) =>
@@ -879,15 +931,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         console.warn(older ? 'Reading older turns failed:' : 'Reading the turns again failed:', err);
         // The event that asked for this read may be the last one of a turn
         // that still reads running: try again.
-        if (older || turnsRetry.current.has(sessionId)) return;
-        turnsRetry.current.set(
-          sessionId,
-          setTimeout(() => {
-            turnsRetry.current.delete(sessionId);
-            const s = shownRef.current;
-            if (s?.session.id === sessionId && s.session.turnsList.some((t) => turnAtWork(t.state))) refreshTurns.current(sessionId);
-          }, TURN_END_POLL_MS)
-        );
+        if (!older) retryTurns.current(sessionId, true);
       })
       .finally(() => {
         older?.();
@@ -1865,7 +1909,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     const streamed: CockpitEvent[] = [];
     streamedRef.current = streamed;
     (async () => {
-      const list = await dataSource.getTurns(sessionId);
+      const { list, notes } = await listTurns.current(sessionId);
       if (!active) return;
       const sameSession = shownRef.current?.session.id === sessionId;
       const prev = selectedTurnRef.current;
@@ -1878,9 +1922,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       const liveHeld = !!atWork && liveTurnsRef.current[sessionId]?.turn === atWork.id && !liveReads.current.has(`${sessionId}/${atWork.id}`);
       // What the turns were given while they worked is waited for as the rest
       // of the session's own is (ownRead).
-      readNotes(sessionId, list.turns, list.store)
-        .catch((err) => console.warn(`Reading the notes of ${sessionId} failed:`, err))
-        .then(() => active && setNotesTold(sessionId));
+      notes.then(() => active && setNotesTold(sessionId));
       // Each shown turn's text comes from the single turn. All of it is read
       // before the turns go on screen, so they show whole; but a session not
       // on screen waits TEXT_WAIT_MS at most. A text that comes later joins the

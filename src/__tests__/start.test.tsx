@@ -296,6 +296,7 @@ function fakeService(opts: {
       const list = Object.values(state.events).flat().filter((e) => e.turn === turn);
       return json({ store: 'st_1', events: list, next_after: null });
     }
+    if (m && method === 'GET' && url.searchParams.get('kind') === 'context.added') return json({ store: 'st_1', events: [], next_after: null });
     if (p === '/api/v0/events') {
       const stream = new ReadableStream<Uint8Array>({
         start(c) {
@@ -2954,6 +2955,9 @@ describe('what the cockpit asks the service for (performance, 2026-11-28)', () =
     await settle();
     const lists = () => svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/turns' && (q.query ?? '').includes('session=s1')).length;
     const texts = () => svc.reqs.filter((q) => q.method === 'GET' && /^\/api\/v0\/turns\/[^/]+$/.test(q.path)).length;
+    const notes = () => svc.reqs.filter((q) => (q.query ?? '').includes('kind=context.added')).length;
+    // What all 200 turns were given is one read.
+    expect(notes()).toBe(1);
     // Opened: both pages of the list once, and the text of the newest 20 turns.
     expect({ lists: lists(), texts: texts() }).toEqual(CALLS.open);
     const bubbles = () => [...r.container.querySelectorAll('#convo .tb')].map((t) => t.querySelector('.m-user .bubble')?.textContent ?? '');
@@ -2991,6 +2995,8 @@ describe('what the cockpit asks the service for (performance, 2026-11-28)', () =
       }
       await settle();
       expect({ lists: lists() - before, texts: textReads.mock.calls.length, endPolls: endPolls.mock.calls.length }).toEqual(CALLS.poll);
+      // Once more, for the turn that started; the stream brings the rest.
+      expect(notes()).toBe(2);
       expect(r.container.querySelector('#convo')!.textContent).toContain('message 201');
     } finally {
       textReads.mockRestore();

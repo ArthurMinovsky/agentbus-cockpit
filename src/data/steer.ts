@@ -2,7 +2,7 @@
 // session goes to its running turn as a note when the same agent runs that
 // turn; otherwise it queues. The service decides, and the cockpit sends as
 // always. A message offered as a note is pending until a model call takes it;
-// then it is delivered, and shows only inside the turn that got it (notesOf).
+// then it is delivered, and shows only inside the turn that got it (SessionNotes).
 // It makes no turn of its own and is never called canceled. If the running
 // turn ends first, the message runs as an ordinary turn.
 //
@@ -146,6 +146,9 @@ export interface SteerNote {
   // The model call that first carried it.
   exchange?: string;
   time: string;
+  // The event that holds it, and its place in the record.
+  event: string;
+  seq?: number;
 }
 
 // The notes the turn was given while it worked, in the order its calls took
@@ -169,33 +172,29 @@ export function givenNotes(events: CockpitEvent[] | undefined): SteerNote[] {
       const said = (n && (message ? readMessage(n)?.text : n.body)) ?? text;
       // Only the record says AgentBus sent it: anyone's words can look so.
       const notice = (from?.kind === STEER_API.agentbus && readNotice(said)) || undefined;
-      out.push({ message, from, text: notice?.body ?? said, notice, exchange: e.exchange, time: e.time });
+      out.push({ message, from, text: notice?.body ?? said, notice, exchange: e.exchange, time: e.time, event: e.id, seq: e.seq });
     }
   }
   return out;
 }
 
-// The notes of a session's turns, by turn id: each turn's context.added events
-// that hold one, kept whether or not the turn's other events are loaded.
-export type SessionNotes = Readonly<Record<string, CockpitEvent[]>>;
+// The notes held for a session's turns, by turn id, in the record's order. This
+// alone says what a turn shows it was given: the conversation draws a turn's
+// notes from here, and asks here whether a sent message has left the queue.
+export type SessionNotes = Readonly<Record<string, SteerNote[]>>;
 
-// Joins events to the notes held, each once. The same object when none is new.
+// Joins the notes in events to those held, each once. A turn with none new
+// keeps its list, and with none at all the whole is the same object.
 export function addNotes(held: SessionNotes, events: CockpitEvent[]): SessionNotes {
   let out = held;
   for (const e of events) {
-    if (!e.turn || givenNotes([e]).length === 0 || out[e.turn]?.some((x) => x.id === e.id)) continue;
-    out = { ...out, [e.turn]: [...(out[e.turn] ?? []), e] };
+    const notes = e.turn ? givenNotes([e]) : [];
+    if (notes.length === 0 || out[e.turn!]?.some((n) => n.event === e.id)) continue;
+    const all = [...(out[e.turn!] ?? []), ...notes];
+    all.sort((a, b) => (a.seq !== undefined && b.seq !== undefined ? a.seq - b.seq : 0) || Date.parse(a.time) - Date.parse(b.time));
+    out = { ...out, [e.turn!]: all };
   }
   return out;
-}
-
-// The notes a turn shows: those held for it and those in its loaded events,
-// each once, in the record's order. A message among them shows in that turn and
-// nowhere else: the conversation asks this of every turn before it draws a
-// message as still waiting.
-export function notesOf(held: CockpitEvent[] | undefined, loaded: CockpitEvent[] | undefined): SteerNote[] {
-  const byId = new Map([...(held ?? []), ...(loaded ?? [])].filter((e) => e.kind === 'context.added').map((e) => [e.id, e]));
-  return givenNotes([...byId.values()].sort((a, b) => (a.seq !== undefined && b.seq !== undefined ? a.seq - b.seq : 0) || Date.parse(a.time) - Date.parse(b.time)));
 }
 
 // Those that carry a message sent to the session: the steers.
