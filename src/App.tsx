@@ -128,9 +128,8 @@ interface Draft {
   req: SessionSetup;
   title?: string;
   session?: string;
-  // The workspace made when the dialog started, on an older service only
-  // (data/sessionStart.ts). Absent: the service picks it from the agent's mode
-  // when the first message is sent.
+  // The workspace made when the dialog started (data/sessionStart.ts). Absent:
+  // the service finds it when the first message is sent.
   workspace?: string;
   // A session was picked: it takes the draft's place once it can be drawn.
   leaving?: boolean;
@@ -1666,8 +1665,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
   // from the same description. An older service refuses the field.
   const takesAgent = useServiceSays(dataSource, 'takesSessionAgent');
-  // Whether POST /api/v0/sessions picks the workspace from the agent's mode
-  // (data/sessionStart.ts); an older service needs one made first.
+  // Whether POST /api/v0/sessions finds a Direct agent's workspace
+  // (data/sessionStart.ts); otherwise one is made first.
   const ownWorkspace = useServiceSays(dataSource, 'opensOwnWorkspace') && !!dataSource.startSession;
   // Whether an archive removes files (data/lifecycle.ts). Asked again when the
   // stream comes back: the service may be another build.
@@ -1690,9 +1689,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   };
   // A draft's first message: the session and its first turn. The one place
   // that picks the call (data/sessionStart.ts): with no workspace, the service
-  // picks it from the agent's mode and checks the folder now; an older service
-  // gets the workspace the draft made when the dialog started, whose folder
-  // was checked then.
+  // finds the folder's and checks the folder now; else the session goes in the
+  // workspace made when the dialog started, whose folder was checked then.
   const launchDraft = async (workspace: string | undefined, req: RunRequest, title: string | undefined, gen: number): Promise<Started> => {
     const started = workspace
       ? await dataSource.startInWorkspace!(workspace, { ...req, title })
@@ -1704,9 +1702,9 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // A new session is a draft here: an empty conversation with the agent,
   // folder and name, where the first message is sent like every other (a "!"
   // line included). A session in AgentBus starts with its first turn, so the
-  // draft becomes one when that message is sent. On an older service its
-  // workspace is made up front (createWorkspace), so the folder is checked
-  // then; otherwise the service makes it with the session.
+  // draft becomes one when that message is sent. Where its workspace is made up
+  // front (data/sessionStart.ts), the folder is checked then; otherwise the
+  // service checks it with the session.
   // The latest workspace.updated result per workspace, as streamed.
   const [lastUpdates, setLastUpdates] = useState<Record<string, { result?: string; conflicts?: string[] }>>({});
   // A new session's first message left by a sign-in that ended opens it again.
@@ -1734,7 +1732,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     // draft -- and no session -- is ever made from a folder that cannot be
     // used. A listed folder goes by its reference; a typed path goes with the
     // machine picked, whose runner checks it.
-    const workspace = startsWithoutWorkspace(!!ownWorkspace, req) ? undefined : await dataSource.createWorkspace!(req);
+    const workspace = startsWithoutWorkspace(!!ownWorkspace, savedAgents?.find((a) => a.id === req.agent)) ? undefined : await dataSource.createWorkspace!(req);
     if (req.machine) rememberMachine(req.machine);
     // Only now that the workspace exists do we make this the newest send and
     // open the draft. Bumping after the refusal above would have stranded any
@@ -2676,7 +2674,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
             title: draft.title || 'New session',
             folder: draft.req.folder,
             folder_ref: draft.req.folder_ref,
-            ...(draft.req.mode ? { mode: draft.req.mode } : {}),
+            mode: 'direct',
             resumable: true,
             turnsList: [],
           }}

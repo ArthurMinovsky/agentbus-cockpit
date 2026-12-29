@@ -979,7 +979,8 @@ export class LiveDataSource implements DataSource {
     }
   }
 
-  // POST /api/v0/workspaces: the folder (or folder_ref) and the mode. Returns
+  // POST /api/v0/workspaces: the folder (or folder_ref), as it is: mode direct,
+  // the only one the service makes. Returns
   // the workspace's id, once it exists.
   //
   // A typed path is checked by its machine's runner first. The service then
@@ -990,14 +991,11 @@ export class LiveDataSource implements DataSource {
   // answers 201 at once, as before.
   async createWorkspace(req: SessionSetup): Promise<string> {
     const wsBody: Record<string, unknown> = {};
-    if (req.folders && req.folders.length > 1) wsBody.folders = req.folders;
-    else if (req.folder_ref) wsBody.folder_ref = req.folder_ref;
+    if (req.folder_ref) wsBody.folder_ref = req.folder_ref;
     else if (req.folder) wsBody.folder = req.folder;
     if (req.machine) wsBody.machine = req.machine;
-    // The mode is sent explicitly, so the record carries the person's choice:
-    // direct or copy.
-    wsBody.mode = req.mode ?? 'copy';
-    const typed = 'folder' in wsBody || 'folders' in wsBody;
+    wsBody.mode = 'direct';
+    const typed = 'folder' in wsBody;
     const key = req.idempotency_key || (typed ? newKey() : undefined);
     if (key) wsBody.idempotency_key = key;
     const ws = await this.postChecked<{ workspace?: string }>('/api/v0/workspaces', wsBody, req.onChecking);
@@ -1082,8 +1080,8 @@ export class LiveDataSource implements DataSource {
     return this.post('/api/v0/turns', tBody);
   }
 
-  // A new session on a service that picks its workspace from the agent's
-  // mode (data/sessionStart.ts): POST /api/v0/sessions with the agent and the
+  // A new session of a Direct agent, in the folder itself
+  // (data/sessionStart.ts): POST /api/v0/sessions with the agent and the
   // folder, no workspace, then its first turn. A typed folder is checked by
   // its machine there (202 until done), so it always carries a key. One
   // idempotency_key covers the session and the turn, so a retry reuses them.

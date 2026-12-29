@@ -344,7 +344,6 @@ export const Combo: React.FC<{
   describedBy?: string;
   // The field's help (FieldLabel), for a screen reader.
   help?: string;
-  inputRef?: (el: HTMLInputElement | null) => void;
 }> = ({
   name,
   label,
@@ -364,7 +363,6 @@ export const Combo: React.FC<{
   invalid,
   describedBy,
   help,
-  inputRef,
 }) => {
   const [open, setOpen] = useState(false);
   // The row moved to, by its value: the list can change while it is open.
@@ -426,7 +424,6 @@ export const Combo: React.FC<{
       <input
         ref={(el) => {
           input.current = el;
-          inputRef?.(el);
         }}
         name={name}
         type="text"

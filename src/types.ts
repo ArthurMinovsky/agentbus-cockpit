@@ -543,15 +543,11 @@ export interface SavedAgent extends Omit<AgentFields, 'mode'> {
 }
 
 // POST /api/v0/turns: a saved agent and a folder, with the first message.
-// The service gives the session its own copy of the folder. The folder is a
-// path typed for the machine in machine, or a listed folder by folder_ref
+// The session works in the folder itself. The folder is a path typed for the machine in machine, or a listed folder by folder_ref
 // and machine (GET /api/v0/folders). The session runs on that machine.
-// A new session, the cockpit's New Session send. The source creates it as three
-// calls in order: POST /api/v0/workspaces (the folder and the mode), POST
-// /api/v0/sessions (the workspace and the name), then POST /api/v0/turns (the
-// first message). The turn carries no folder or mode; its workspace owns them.
-// What the New session dialog sets up: the session's agent, folder, mode and
-// name. It carries no message; the first message is sent from the
+// A new session, the cockpit's New Session send: which calls make it is in
+// data/sessionStart.ts. The turn carries no folder; its workspace owns it.
+// What the New session dialog sets up: the session's agent, folder and name. It carries no message; the first message is sent from the
 // conversation box like every other.
 export type SessionSetup = Omit<RunRequest, 'prompt'>;
 
@@ -559,14 +555,7 @@ export interface RunRequest {
   agent: string;
   folder?: string;
   folder_ref?: string;
-  // In place of folder and folder_ref: a session in several folders, all on
-  // machine. Its copy holds each folder side by side, and Review, Apply,
-  // Discard and Update cover them together. Copy only.
-  folders?: WorkspaceFolderReq[];
   machine?: string;
-  // The workspace's one mode, set when it is created (POST /api/v0/workspaces
-  // takes it as mode): direct or copy (the default).
-  mode?: WorkspaceMode;
   // The session's name, set on POST /api/v0/sessions. Absent leaves the first
   // message as its title.
   title?: string;
@@ -582,10 +571,6 @@ export interface RunRequest {
   // Never sent.
   onChecking?: () => void;
 }
-
-// One folder of a session in several: a listed folder by its reference, or
-// a typed path.
-export type WorkspaceFolderReq = { folder_ref: string } | { folder: string };
 
 // GET /api/v0/workspaces/<id>, as the cockpit reads it: the folders, each
 // with the name its files are listed under. One folder has no name.
@@ -1192,7 +1177,7 @@ export interface DataSource {
   // createWorkspace already made, so the folder is never re-checked there.
   createWorkspace?(req: SessionSetup): Promise<string>;
   startInWorkspace?(workspace: string, req: RunRequest): Promise<Started>;
-  // A service that picks the workspace from the agent's mode (0.6.15,
+  // A service that finds a Direct agent's workspace itself (0.6.15,
   // data/sessionStart.ts): the session from the agent and folder, then its
   // first turn. opensOwnWorkspace says, from the OpenAPI description, whether
   // the service does.
