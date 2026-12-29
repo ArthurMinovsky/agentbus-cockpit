@@ -164,7 +164,7 @@ describe('a message to a removed agent says why once', () => {
     expect(times(c, LINE)).toBe(1);
   });
 
-  it('a message that was queued as the agent was removed', async () => {
+  it('a message that was queued as the agent was removed keeps its own words, which are not those under the box', async () => {
     const ended = 'its agent was removed before this turn started; send it to another agent';
     const { c } = await open({
       listAgents: async () => [OTHER],
@@ -174,7 +174,7 @@ describe('a message to a removed agent says why once', () => {
     }, undefined, () => LINE);
     await send(c, 'go on');
     await until(() => !!rowOf(c), 'the message that did not run');
-    expect(rowOf(c)!.querySelector('.form-error')).toBeNull();
+    expect(rowOf(c)!.querySelector('.form-error')!.textContent).toBe(ended);
     expect(actions(c)).toEqual(['Edit', 'Dismiss']);
     expect(why(c)).toBe(LINE);
   });
@@ -204,6 +204,7 @@ describe('a message to a removed agent says why once', () => {
 
   it.each([
     ['a command, which runs without the agent', '!ls', 'your key may not run commands', 403],
+    ['a message refused for the limits of a key', 'go on', 'your key may not start turns', 403],
     ['a message whose send failed for something else', 'go on', 'the store is busy', 500],
   ])('and hides no other reason: %s', async (_what, text, words, status) => {
     const { c } = await open({ listAgents: async () => [OTHER], agentMissing: async () => true, sendMessage: refusal(words, status) }, undefined, () => LINE);

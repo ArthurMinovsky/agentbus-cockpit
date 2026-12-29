@@ -166,7 +166,12 @@ interface ConvoColumnProps {
   waits?: TreeNode[];
   // Opens the turn of another session on the tab with its error: the work a
   // result card is about. false: that turn cannot be read, and nothing opened.
+  // error is what the card has of it.
   onOpenTurn?: OpenTurn;
+  // The error of such a turn that was not found once this session, its own, was
+  // open: said under the header until onUnopenedSeen.
+  unopened?: string;
+  onUnopenedSeen?: () => void;
   // Opens another session: the one asked work runs in, from its running line
   // and from the turn that delivered its result. Without it, no link shows.
   onOpenSession?: (sessionId: string) => void;
@@ -345,12 +350,12 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
   );
 };
 
-type OpenTurn = (session: string, turn: string) => Promise<boolean>;
+type OpenTurn = (session: string, turn: string, error: string) => Promise<boolean>;
 
 // The error on a result card: one line that opens the turn it is about, which
 // has it whole. With no turn to open, or one that cannot be read, the card shows
 // all it has of it.
-const CardError: React.FC<{ error: string; onOpen?: () => Promise<boolean> }> = ({ error, onOpen }) => {
+const CardError: React.FC<{ error: string; onOpen?: (error: string) => Promise<boolean> }> = ({ error, onOpen }) => {
   const [unread, setUnread] = useState(false);
   if (!onOpen || unread)
     return (
@@ -367,7 +372,7 @@ const CardError: React.FC<{ error: string; onOpen?: () => Promise<boolean> }> = 
       className="why err-line"
       onClick={async (e) => {
         e.stopPropagation();
-        if (!(await onOpen())) setUnread(true);
+        if (!(await onOpen(error))) setUnread(true);
       }}
     >
       {error}
@@ -402,7 +407,7 @@ const ReplyCard: React.FC<{
       kind="Reply"
       state={r.state}
       error={r.error}
-      onOpenError={onOpenTurn && inSession && ofTurn ? () => onOpenTurn(inSession, ofTurn) : undefined}
+      onOpenError={onOpenTurn && inSession && ofTurn ? (error) => onOpenTurn(inSession, ofTurn, error) : undefined}
       cut={cut}
       replyTo={replyTo}
       session={session}
@@ -454,7 +459,7 @@ const CommandCard: React.FC<{ text: string; session?: string; turn?: string; cut
       kind="Command"
       state={r.state}
       error={r.error}
-      onOpenError={onOpenTurn && session && turn ? () => onOpenTurn(session, turn) : undefined}
+      onOpenError={onOpenTurn && session && turn ? (error) => onOpenTurn(session, turn, error) : undefined}
       cut={cut}
       session={session}
       onOpenSession={onOpenSession}
@@ -473,7 +478,7 @@ const ResultCard: React.FC<{
   title: React.ReactNode;
   state?: string;
   error?: string;
-  onOpenError?: () => Promise<boolean>;
+  onOpenError?: (error: string) => Promise<boolean>;
   cut?: boolean;
   replyTo?: string;
   session?: string;
@@ -1045,6 +1050,8 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   waits,
   onOpenSession,
   onOpenTurn,
+  unopened,
+  onUnopenedSeen,
   queuedTurn,
   keyed,
   pending: keptPending,
@@ -1162,7 +1169,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const selectTurn = useCallback((t: Turn) => latest.current.onSelectTurn(t), []);
   const openError = useCallback((t: Turn) => (latest.current.onOpenError ?? latest.current.onSelectTurn)(t), []);
   const openSessionOf = useCallback((id: string) => latest.current.onOpenSession?.(id), []);
-  const openTurnOf = useCallback<OpenTurn>((s, t) => latest.current.onOpenTurn?.(s, t) ?? Promise.resolve(false), []);
+  const openTurnOf = useCallback<OpenTurn>((s, t, e) => latest.current.onOpenTurn?.(s, t, e) ?? Promise.resolve(false), []);
   const stopAsked = useCallback(
     (id: string) => (latest.current.onStopAsked ? latest.current.onStopAsked(id) : Promise.resolve('not-running' as const)),
     []
@@ -1754,15 +1761,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   }, [turnIdList, session.id]);
 
   // The line under the box already says why this message did not run: it is the
-  // session's why, in the same words, or the session's agent was removed and the
-  // message was refused for that (403), or was queued then and never started. A
-  // command runs without the agent, so its refusal is about something else.
-  // With no why from the service, the message is the one place that says it.
-  const saidBelow = (p: Pending) => {
-    if (!session.why || p.agent === SHELL_HARNESS) return false;
-    if (p.error === refusalText(session.why, p.agent ?? ownAgent, nextName)) return true;
-    return !!agentRemoved && (p.failure ? p.failure.status === 403 : !!p.turn);
-  };
+  // session's why, in the very words the message was refused with. Any other
+  // words are another reason, and stay on the message.
+  const saidBelow = (p: Pending) => !!session.why && p.error === refusalText(session.why, p.agent ?? ownAgent, nextName);
   // One message not yet a turn. A refused one carries the service's words,
   // unless the line under the box has them, Edit (back to the box) and Dismiss.
   const pendingRow = (p: Pending) => {
@@ -1957,16 +1958,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             )}
             {(onExport || onArchiveSession) && (
               <div className="c-acts">
-                {actError && (
-                  <div className="c-act-note">
-                    <Notice kind="error" className="c-act-error" role="alert">
-                      {actError}
-                    </Notice>
-                    <Button kind="link" className="c-act-dismiss" onClick={() => setActError(null)}>
-                      Dismiss
-                    </Button>
-                  </div>
-                )}
                 {onExport && (
                   <Button
                     kind="link"
@@ -1995,6 +1986,16 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                     {archived ? 'Unarchive' : 'Archive'}
                   </Button>
                 )}
+              </div>
+            )}
+            {(actError || unopened) && (
+              <div className="c-act-note">
+                <Notice kind="error" className="c-act-error" role="alert">
+                  {actError ?? `The turn cannot be read. Its error: ${unopened}`}
+                </Notice>
+                <Button kind="link" className="c-act-dismiss" onClick={() => (actError ? setActError(null) : onUnopenedSeen?.())}>
+                  Dismiss
+                </Button>
               </div>
             )}
           </>

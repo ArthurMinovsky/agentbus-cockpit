@@ -69,13 +69,11 @@ export interface Again {
 export interface SendFailure {
   maybe: boolean;
   sameKey: boolean;
-  status?: number;
 }
 export function sendFailure(err: unknown): SendFailure {
-  const got = (err as { status?: unknown } | null)?.status;
-  const status = typeof got === 'number' ? got : undefined;
-  const maybe = status === undefined || status >= 500;
-  return { maybe, sameKey: maybe || status === 401 || status === 403, status };
+  const status = (err as { status?: unknown } | null)?.status;
+  const maybe = typeof status !== 'number' || status >= 500;
+  return { maybe, sameKey: maybe || status === 401 || status === 403 };
 }
 
 // What goes back to the boxes at a new sign-in, and what stays on offer. A box

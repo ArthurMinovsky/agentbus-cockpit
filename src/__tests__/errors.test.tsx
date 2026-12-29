@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // Where a person meets an error: one line on the thing that failed, and its
 // whole text one click away, never only in a hover.
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { createEmptyUsage } from '../data/turns';
-import { DataSource, SessionDetail, Turn } from '../types';
+import { CockpitEvent, DataSource, SessionDetail, Turn } from '../types';
 import { click, ev, flushTurns, liveReplay, panelOpen, render, shownSession, unmountAll, until } from './helpers';
 
 afterEach(() => {
@@ -99,6 +100,9 @@ describe('the result card of asked work that failed', () => {
 
   // The cockpit on S, whose T1 was given the result. paged: W2 is not on the
   // newest page of its session.
+  let shownSource: DataSource | undefined;
+  let shownPush: ((e: CockpitEvent) => void) | undefined;
+  let listAll = false;
   async function result(more: Partial<DataSource> = {}, paged = false) {
     const live = liveReplay([
       ...asked,
@@ -112,10 +116,11 @@ describe('the result card of asked work that failed', () => {
     };
     live.source.getTurns = async (id) => {
       const list = await whole(id);
-      return paged && id === ASKED ? { ...list, turns: list.turns.slice(2), older: true } : list;
+      return paged && !listAll && id === ASKED ? { ...list, turns: list.turns.slice(2), older: true } : list;
     };
     live.source.getOlderTurns = async (id) => ({ ...(await whole(id)), older: false });
     Object.assign(live.source, more);
+    [shownSource, shownPush, listAll] = [live.source, live.push, false];
     const { container: c } = await render(<App dataSource={live.source} />);
     await until(() => !!c.querySelector('.reply-card'), 'the card');
     await flushTurns();
@@ -144,6 +149,52 @@ describe('the result card of asked work that failed', () => {
     const card = c.querySelector('.reply-card')!;
     expect(card.querySelector('.why.whole')!.textContent).toBe(`${WHY.slice(0, 80)}…`);
     expect(card.textContent).toContain('Its turn cannot be read.');
+  });
+
+  it('gives way to a turn picked while it is read', async () => {
+    let answer = () => {};
+    const reads: string[] = [];
+    const c = await result();
+    const src = shownSource!;
+    const { getTurn } = src;
+    src.getTurn = (s, t) => {
+      reads.push(t);
+      return t === 'W2' ? new Promise((ok) => (answer = () => ok(getTurn(s, t)))) : getTurn(s, t);
+    };
+    await click(cardLine(c));
+    expect(reads).toEqual(['W2']);
+    await click(c.querySelector('#convo .tb'));
+    await act(async () => answer());
+    await flushTurns();
+    expect(shownSession(c)).toBe(S);
+    expect(c.querySelector('#right .ph-n')!.textContent).toBe('Turn 1 of 1');
+    // It was read, so the card does not say otherwise.
+    expect(cardLine(c)).not.toBeNull();
+  });
+
+  it.each<[string, () => ReturnType<NonNullable<DataSource['getOlderTurns']>>]>([
+    ['the older page cannot be read', () => Promise.reject(new Error('no'))],
+    ['the pages end without it', async () => ({ turns: [], older: false })],
+  ])('ends, and says so with all the card had, when %s', async (_what, older) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const getOlderTurns = vi.fn(older);
+    const c = await result({ getOlderTurns }, true);
+    const note = () => c.querySelector('#c-head [role="alert"]')?.textContent;
+    await click(cardLine(c));
+    await until(() => shownSession(c) === ASKED, 'the asked session');
+    await flushTurns();
+    expect(getOlderTurns).toHaveBeenCalledTimes(1);
+    expect(note()).toBe(`The turn cannot be read. Its error: ${WHY.slice(0, 80)}…`);
+    // The turn is listed later: nothing opens over what the person does by then.
+    const src = shownSource!;
+    src.getOlderTurns = async (id) => ({ ...(await src.getTurns(id)), older: false });
+    listAll = true;
+    await act(async () => shownPush!(ev({ session: ASKED, kind: 'turn.started', turn: 'W4', text: 'more' })));
+    await until(() => c.querySelectorAll('#convo .tb').length === 4, 'the whole list');
+    await flushTurns();
+    expect(panelOpen(c)).toBe(false);
+    await click(c.querySelector('.c-act-dismiss'));
+    expect(note()).toBeUndefined();
   });
 
   it('shows it whole at once where nothing can be opened', async () => {
