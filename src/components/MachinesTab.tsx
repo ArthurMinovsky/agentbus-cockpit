@@ -49,8 +49,8 @@ export interface MachinesProps extends RunnersState {
   setTurnsAtOnce?: (id: string, n: number | null) => Promise<unknown>;
   // The workspaces, under the machine that holds each, with Close.
   workspaces?: WorkspacesApi;
-  // The folders the service lists: a workspace's folder by its ref, and each
-  // folder's copy method on its machine.
+  // The folders the service lists: a workspace's folder by its ref, and the
+  // folders each machine holds.
   folders?: FolderInfo[];
   // The title of the session whose turns run in a workspace: its task.
   taskOf?: (workspace: string) => string | undefined;
@@ -436,13 +436,6 @@ interface RunnerWorkspaces {
   onClosed?: (workspace: string, ok: boolean) => void;
 }
 
-// overlayWords is the machine's answer on overlay copies, read only.
-function overlayWords(o: boolean | string | undefined): string | undefined {
-  if (o === true) return 'yes';
-  if (o === false) return 'no';
-  return o || undefined;
-}
-
 const RunnerDetail: React.FC<{
   r: RunnerInfo;
   agents?: SavedAgent[];
@@ -453,7 +446,6 @@ const RunnerDetail: React.FC<{
   commands?: { list: ApiCommand[]; taskOf?: (workspace: string) => string | undefined; stop?: (id: string) => Promise<'stopping' | 'not-running'> };
 }> = ({ r, agents, loginsUnconfirmed, onClose, folders, workspaces, commands }) => {
   const connector = r.role === 'connector';
-  const overlay = overlayWords(r.copies?.overlay);
   return (
     <InfoPanel title={r.name} status={<MachineStatus r={r} />} sub={connector ? 'connector' : 'machine'} onClose={onClose}>
     <div className="rn-detail" data-runner={r.id}>
@@ -516,15 +508,6 @@ const RunnerDetail: React.FC<{
       <InfoPart title="About">
         <Facts
           of={[
-            [
-              'Overlay copies',
-              !connector && (overlay || r.copies?.overlay_why) && (
-                <>
-                  {overlay ?? <span className="dim">not reported</span>}
-                  {r.copies?.overlay_why && <span className="dim"> · {r.copies.overlay_why}</span>}
-                </>
-              ),
-            ],
             ['OS', osOf(r) || <span className="dim">not reported yet</span>],
             ['CPUs', r.inventory?.cpus],
             ['Labels', labelsOf(r)],
@@ -535,29 +518,20 @@ const RunnerDetail: React.FC<{
         />
       </InfoPart>
       {!connector && folders.length > 0 && (
-        <InfoPart title="How each folder is copied">
+        <InfoPart title="Folders">
           <table className="grid rn-folders" aria-label="Folders">
             <thead>
               <tr>
                 <th>Folder</th>
-                <th>Method</th>
                 <th>Last used</th>
               </tr>
             </thead>
             <tbody>
               {folders.map((f) => (
                 <tr key={f.ref} data-folder={f.ref}>
-                  <td title={f.ref}>{f.name}</td>
-                  <td>
-                    {f.missing ? (
-                      <span className="dim">folder missing</span>
-                    ) : (
-                      <>
-                        {f.method || <span className="dim">not reported</span>}
-                        {f.fallback && <span className="dim"> · else {f.fallback}</span>}
-                        {f.reason && <span className="dim"> · {reasonWords(f.reason)}</span>}
-                      </>
-                    )}
+                  <td title={f.ref}>
+                    {f.name}
+                    {f.missing && <span className="dim"> · folder missing</span>}
                   </td>
                   <td className="t">{f.used ? formatAgo(f.used) || 'now' : '—'}</td>
                 </tr>

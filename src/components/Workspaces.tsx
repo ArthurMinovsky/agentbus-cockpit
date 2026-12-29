@@ -17,6 +17,7 @@ export interface WorkspacesApi {
 }
 
 export const UNAPPLIED = 'Changes not applied yet';
+export const CLOSE_TIP = 'Removes this copy. No new one is made, so its sessions take no more turns.';
 export const CLOSE_WAITING = 'The close waits behind a turn in this workspace. Click to ask again.';
 // A close answers 202 at once and runs as a job; workspace.closed on the record
 // says it ran. While one waits the list is read every CLOSE_POLL_MS, so the row
@@ -37,8 +38,7 @@ export const closeStalled = (askedMs: number, now: number) => {
 // still lists open: the close waits behind a turn, or has not run yet. A
 // workspace leaves it once a read lists it closed (its row goes) or not at all.
 // stalled holds those of them asked more than CLOSE_STALL_MS ago, with when they
-// were asked. The list is what the service says, so a workspace a later turn
-// copies again shows again.
+// were asked. The list is what the service says.
 export function useWorkspaces(api?: WorkspacesApi): {
   rows: WorkspaceRow[] | null | undefined;
   error: string | null;
@@ -240,7 +240,7 @@ export const WorkspacesTable: React.FC<{
           </td>
           {close && (
             <td className="ws-act">
-              <Button kind="link" className="ws-close" disabled={busy === w.workspace} title={waiting ? CLOSE_WAITING : undefined} onClick={() => doClose(w.workspace)}>
+              <Button kind="link" className="ws-close" disabled={busy === w.workspace} title={waiting ? CLOSE_WAITING : CLOSE_TIP} onClick={() => doClose(w.workspace)}>
                 {waiting ? 'Closing…' : 'Close'}
               </Button>
             </td>

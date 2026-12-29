@@ -32,6 +32,6 @@ export const ArchivedNote: React.FC<{
   );
 };
 
-// same: it comes back to the folder or the copy it had.
+// same: it comes back to the folder or the copy it had. No new copy is made (0.7.7).
 const comesBack = (same: boolean) =>
-  same ? 'Unarchive it or send a message to bring it back.' : 'Unarchive it or send a message to bring it back with a fresh copy.';
+  same ? 'Unarchive it or send a message to bring it back.' : 'Its copy goes with the archive, and no new one is made. Unarchive it to read it in the list. To go on, start a new session.';

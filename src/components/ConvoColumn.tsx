@@ -222,7 +222,7 @@ export const ARCHIVE_RUNNING = 'This session has not finished a turn yet, so it 
 // Direct session runs in the person's folder, so nothing is said of a copy.
 const ARCHIVE_LINE: Record<SessionPlace, string> = {
   direct: 'It leaves the list. To bring it back, unarchive it.',
-  copy: 'It leaves the list, and work in its copy that was not applied is lost, unless another open session shares the copy. To bring it back, unarchive it.',
+  copy: 'It leaves the list, and its copy goes, with any work not applied, unless another open session shares the copy. Unarchive it to read it again. With no copy it takes no more turns.',
   none: 'It leaves the list, and its scratch files are lost, unless another open session shares them. To bring it back, unarchive it.',
 };
 export const archiveLine = (place: SessionPlace) => ARCHIVE_LINE[place];
@@ -236,11 +236,11 @@ export function goesWithLine(n: number, whole: boolean): string | undefined {
 
 // What Archive or Unarchive does, on hover. An archive from before 0.7.2
 // (facts null) removed nothing, so its session comes back as it was; so does
-// one whose copy stayed.
+// one whose copy stayed. No new copy is made for one that went (0.7.7).
 function archiveTip(archived: boolean, place: SessionPlace, archive?: ArchiveRead): string {
   if (!archived) return archive ? archiveLine(place) : `Hide this ${SESSION} from the list (nothing is removed)`;
   const same = !archive || place !== 'copy' || archive.facts === null || archive.facts?.machines.some((m) => m.kept || m.error);
-  return same ? `Show this ${SESSION} in the list again` : `Bring this ${SESSION} back with a fresh copy`;
+  return `Show this ${SESSION} in the list again${same ? '' : ', to read. With its copy gone it takes no more turns'}`;
 }
 
 // The name of the agent that ran a turn: its saved agent's, else its

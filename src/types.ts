@@ -421,9 +421,6 @@ export interface RunnerInfo {
   inventory?: { turns?: { total: number }; folder_jobs?: { total: number }; cpus?: number };
   // Set when it speaks an older runner protocol: it runs an older AgentBus.
   older_protocol?: number;
-  // How it makes a copy, as it reported: whether it can use an overlay, and
-  // why not.
-  copies?: { overlay?: boolean | string; overlay_why?: string };
   labels: string[];
   // From its report; absent before its first one.
   os?: string;

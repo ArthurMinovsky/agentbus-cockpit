@@ -87,7 +87,7 @@ describe('Archive, where it removes files', () => {
     await flush();
     expect(s.archiveSession).not.toHaveBeenCalled();
     const line = s.ask()!.querySelector('.nd-note')!.textContent!;
-    expect(line).toBe('It leaves the list, and work in its copy that was not applied is lost, unless another open session shares the copy. To bring it back, unarchive it.');
+    expect(line).toBe('It leaves the list, and its copy goes, with any work not applied, unless another open session shares the copy. Unarchive it to read it again. With no copy it takes no more turns.');
     await click(s.ask()!.querySelector('.confirm-go'));
     await flush();
     expect(s.archiveSession.mock.calls).toEqual([['c1', true]]);
@@ -174,10 +174,10 @@ describe('An archived session', () => {
     s.r.unmount();
   });
 
-  it('Unarchive says the session comes back with a fresh copy, and so may a message', async () => {
+  it('with its copy gone, Unarchive brings it back to read, and no new copy is promised', async () => {
     const s = await openArchived([archived(), removed(NEON, { copy: true })]);
-    expect(s.btn().title).toBe('Bring this session back with a fresh copy');
-    expect(s.note()!.textContent).toContain('Unarchive it or send a message to bring it back with a fresh copy.');
+    expect(s.btn().title).toBe('Show this session in the list again, to read. With its copy gone it takes no more turns');
+    expect(s.note()!.textContent).toContain('Its copy goes with the archive, and no new one is made. Unarchive it to read it in the list. To go on, start a new session.');
     // Unarchive removes nothing, so it does not ask.
     await click(s.btn());
     await flush();
@@ -186,10 +186,10 @@ describe('An archived session', () => {
     s.r.unmount();
   });
 
-  it('a copy that stayed says why, and no fresh copy is promised', async () => {
+  it('a copy that stayed says why, and the session comes back as it was', async () => {
     const s = await openArchived([archived(), removed(NEON, { home: true, kept: 'the copy stays: another session is open' })]);
     expect(s.note()!.textContent).toContain('removed its home; the copy stays: another session is open');
-    expect(s.note()!.textContent).not.toContain('fresh copy');
+    expect(s.note()!.textContent).toContain('Unarchive it or send a message to bring it back.');
     expect(s.btn().title).toBe('Show this session in the list again');
     s.r.unmount();
   });

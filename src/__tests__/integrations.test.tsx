@@ -552,7 +552,7 @@ describe('Integrations', () => {
 describe("an agent's status", () => {
   it("says why it cannot run in the service's words, and nothing when it can or the service does not say", async () => {
     const s = service();
-    const a = { harness: 'claude', access: 'subscription', mode: 'copy' };
+    const a = { harness: 'claude', access: 'subscription', mode: 'direct' };
     s.agents.push({ ...a, id: 'a_1', name: 'One', ready: true }, { ...a, id: 'a_2', name: 'Two', ready: false, why: RUNNER_WHY }, { ...a, id: 'a_3', name: 'Three' });
     const c = await open('/');
     expect(['a_1', 'a_2', 'a_3'].map((id) => wrong(c.querySelector(`[data-agent="${id}"]`)))).toEqual([undefined, RUNNER_WHY, undefined]);

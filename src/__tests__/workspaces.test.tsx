@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE_WAITING, hasUnapplied, UNAPPLIED, WorkspacesApi } from '../components/Workspaces';
+import { CLOSE_TIP, CLOSE_WAITING, hasUnapplied, UNAPPLIED, WorkspacesApi } from '../components/Workspaces';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { CloseState, RunnerInfo, WorkspaceRow } from '../types';
 import type { WorkspaceOutcome } from '../data/outcome';
@@ -106,7 +106,9 @@ describe('workspaces on a runner’s page', () => {
     expect(ids(r.container)).toEqual(['ws_new', 'ws_local', 'ws_old']);
     expect(r.container.querySelector('[data-workspace="ws_closed"], [data-workspace="ws_away"]')).toBeNull();
     expect([...r.container.querySelectorAll('button')].some((b) => /closed/i.test(b.textContent ?? ''))).toBe(false);
-    // Close: closing until it runs.
+    // Close says first that no new copy takes its place; then closing until it runs.
+    expect(row(r.container, 'ws_old').querySelector('.ws-close')!.getAttribute('title')).toBe(CLOSE_TIP);
+    expect(CLOSE_TIP).toBe('Removes this copy. No new one is made, so its sessions take no more turns.');
     await click(row(r.container, 'ws_old').querySelector('.ws-close'));
     await flush();
     expect(cell('ws_old', '.ws-state')).toBe('closing');

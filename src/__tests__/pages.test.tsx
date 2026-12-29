@@ -195,7 +195,8 @@ describe('the picked machine', () => {
     labels: ['gpu'],
     enrolled: '2026-11-11T09:00:03Z',
     inventory: { cpus: 10 },
-    copies: { overlay: false, overlay_why: 'no overlay support on this filesystem' },
+    // The service still reports it.
+    ...({ copies: { overlay: false, overlay_why: 'no overlay support on this filesystem' } } as object),
     harnesses: [
       { name: 'claude', found: true, version: '2.1.319', login: 'yes', since: new Date(Date.now() - 5 * 60_000).toISOString() },
       { name: 'codex', found: true, version: '0.164.0', login: 'unknown', reason: 'stale' },
@@ -219,8 +220,8 @@ describe('the picked machine', () => {
     expect(cli('codex')).toContain('unknown · stale');
     expect(side().querySelector('.rn-harnesses tr.off')!.textContent).toContain('Antigravity');
     expect(side().querySelector('.rn-harnesses tr.off')!.textContent).toContain('not installed');
-    // The copy method, read only.
-    expect(factsOf(side()).get('Overlay copies')!.textContent).toBe('no · no overlay support on this filesystem');
+    // No copy of a folder is made any more, so nothing says how.
+    expect(t).not.toMatch(/overlay|copied/i);
     expect(t).toContain('darwin arm64');
     expect(t).toContain('gpu');
     // A connector has no CLIs; an offline machine says when it was last seen.
@@ -234,7 +235,7 @@ describe('the picked machine', () => {
     expect(side().textContent).toContain('not reported yet');
   });
 
-  it('shows each folder on the machine with its copy method and why its report is stale', async () => {
+  it('shows each folder on the machine and when it was last used, and not how it would be copied', async () => {
     const folders = [
       { ref: 'fld_0000000000000001', name: 'app', machine: 'con_8a7b6c5d4e3f2a10', method: 'clone', fallback: 'copy', reason: 'stale', used: new Date(Date.now() - 5 * 60_000).toISOString(), missing: false },
       { ref: 'fld_0000000000000002', name: 'web', machine: 'con_8a7b6c5d4e3f2a10', missing: false },
@@ -242,16 +243,14 @@ describe('the picked machine', () => {
       { ref: 'fld_0000000000000004', name: 'gone', machine: 'con_8a7b6c5d4e3f2a10', method: 'clone', fallback: 'copy', used: new Date(Date.now() - 5 * 60_000).toISOString(), missing: true },
     ];
     const r = await render(<MachinesView runners={[{ ...full, machine: 'con_8a7b6c5d4e3f2a10' }]} error={null} folders={folders} />);
-    expect([...r.container.querySelectorAll('.rn-folders thead th')].map((x) => x.textContent)).toEqual(['Folder', 'Method', 'Last used']);
+    expect([...r.container.querySelectorAll('.rn-folders thead th')].map((x) => x.textContent)).toEqual(['Folder', 'Last used']);
     const rows = [...r.container.querySelectorAll('.rn-folders tbody tr')];
     expect(rows.map((x) => x.getAttribute('data-folder'))).toEqual(['fld_0000000000000001', 'fld_0000000000000002', 'fld_0000000000000004']);
-    expect(rows[0].textContent).toContain('clone · else copy · stale');
+    expect(rows[0].textContent).not.toMatch(/clone|copy|stale/);
     expect(rows[0].textContent).toContain('5 min ago');
-    expect(rows[1].textContent).toContain('not reported');
     expect(rows[1].querySelector('td.t')!.textContent).toBe('—');
-    // A missing folder says so in place of how it is copied, and no remove control.
-    expect(rows[2].children[1].textContent).toBe('folder missing');
-    expect(rows[2].textContent).not.toContain('clone');
+    // A missing folder says so, with no remove control.
+    expect(rows[2].children[0].textContent).toBe('gone · folder missing');
     expect(rows[2].querySelector('button')).toBeNull();
   });
 
