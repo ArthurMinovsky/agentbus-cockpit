@@ -150,6 +150,7 @@ function turnRow(t: ApiTurn, n: number): Turn {
     retry: t.origin?.kind === 'retry' || undefined,
     state: t.state,
     error: turnError((t as { error?: unknown }).error),
+    errorTail: turnError(t.error_tail),
     exitCode: typeof t.exit_code === 'number' ? t.exit_code : undefined,
     outputBytes: typeof t.output_bytes === 'number' ? t.output_bytes : undefined,
     stopped: t.stopped === true || t.state === 'canceled' || undefined,

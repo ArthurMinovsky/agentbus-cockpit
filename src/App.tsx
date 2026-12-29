@@ -478,6 +478,11 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     selectTurnLevel(turn);
     columns.forward('turn');
   };
+  // A failed turn's error line: the turn, on the tab that shows the error whole.
+  const openTurnError = (turn: Turn) => {
+    panelTabs.setTurnTab('result');
+    clickTurn(turn);
+  };
   // Which column a narrow screen shows, and its moves (src/columns.ts).
   const columns = useColumns(panelOpen, setPanelOpen);
   const closePanel = () => columns.back('turn');
@@ -2515,6 +2520,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           live={dataSource.subscribe ? liveTurns[sessionView.id] : undefined}
           selectedTurn={selectedTurn}
           onSelectTurn={clickTurn}
+          onOpenError={openTurnError}
           level={shownLevel}
           panelOpen={panelOpen}
           agentName={nameOf(sessionView.agent)}

@@ -152,6 +152,8 @@ export interface Turn {
   // Why the turn failed, or why a continue was dropped, in the service's own
   // words, when it says.
   error?: string;
+  // The last lines its agent wrote to stderr, when it exited with an error.
+  errorTail?: string;
   // A turn of the shell agent (a "!" line), once it ended: its exit code,
   // how many bytes it wrote (from the list), and the end of what it wrote
   // (from the single turn, getTurnText, as the prompt is).

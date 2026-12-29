@@ -206,6 +206,9 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .tb-foot .link-btn:disabled { opacity: 0.5; }
 /* A turn stopped before it started: one quiet line where it sat. */
 .tb-state { font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 65%; }
+/* A failed turn's error, cut to one line: a link to the panel, which has it
+   whole. */
+.tb-foot .link-btn.err-line { color: var(--bad); text-decoration: underline; }
 /* The service's own sentence is read whole. */
 .tb-state.whole { white-space: normal; overflow-wrap: anywhere; max-width: none; }
 .tb-stat { margin-left: auto; font-size: var(--fs-s); color: var(--ink3); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -646,6 +649,11 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 #c-head .c-title-input { position: relative; }
 #c-head .c-title-input input { font-size: 1rem; font-weight: 650; }
 #c-head .c-title-input .form-error { position: absolute; top: calc(100% + 0.25rem); left: 0; right: 0; z-index: 20; background: var(--panel); border: 1px solid var(--line2); border-radius: 0.375rem; padding: 0.25rem 0.5rem; box-shadow: 0 2px 8px var(--shadow); }
+
+/* A failed turn's whole error in the panel: it wraps, a command in it too. */
+.turn-err { margin-bottom: 0.75rem; }
+.turn-err .form-error { white-space: pre-wrap; }
+.turn-err .term { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 0; }
 
 /* What AgentBus added to a turn, and the request blocks that hold it. */
 .ctx-tag.ab { background: var(--amber-bg); color: var(--amber); }

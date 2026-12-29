@@ -28,6 +28,7 @@ import { ArchivedNote } from './ArchivedNote';
 import { agentTip } from './AgentsDialog';
 import { ConfirmDialog } from './Dialog';
 import { KeyLinks, Notice } from './Notice';
+import { hasError } from './TurnError';
 import { nameWords, stepTitle } from '../data/automations';
 import { RunLink } from './RunLink';
 import { NO_FOLDER, PRODUCT, SESSION, SESSIONS, STATE } from '../words';
@@ -44,6 +45,9 @@ interface ConvoColumnProps {
   session: SessionDetail;
   selectedTurn: Turn | null;
   onSelectTurn: (turn: Turn) => void;
+  // Opens a failed turn where its panel shows the whole error. Absent: as
+  // onSelectTurn.
+  onOpenError?: (turn: Turn) => void;
   // The selected level. While the panel is open on a turn or one of its
   // calls, that turn carries the mark; at the session level, and while the
   // panel is closed, nothing here does.
@@ -631,6 +635,7 @@ interface TurnBlockProps {
   // The person asked to stop it.
   stopping: boolean;
   onSelect: (turn: Turn) => void;
+  onOpenError: (turn: Turn) => void;
   onOpenSession?: (sessionId: string) => void;
   onStopAsked?: (turn: string) => Promise<'stopping' | 'not-running'>;
   // Given only to the running turn the person can stop: its Stop, at the
@@ -657,6 +662,7 @@ const TurnBlock = React.memo(function TurnBlock({
   now,
   stopping,
   onSelect,
+  onOpenError,
   onOpenSession,
   onStopAsked,
   onStopTurn,
@@ -900,13 +906,24 @@ const TurnBlock = React.memo(function TurnBlock({
             // the session card shows, in full, with its time.
             <LiveLine status={status} className="tb-live" />
           ) : (turn.state !== 'completed' || turn.stopped) && !(showLive && !stopping) && (
-            <span
-              className={`tb-state ${turnStateClass(turn)}`}
-              title={turn.state === 'failed' && turn.error ? turn.error : undefined}
-            >
-              {turnAtWork(turn.state) && stopping ? STATE.stopping : replyIn ? STATE.finishing : stateLabel(turn)}
-              {turn.state === 'failed' && !turn.stopped && turn.error && <> · <KeyLinks text={turn.error} /></>}
-            </span>
+            hasError(turn) ? (
+              // One line, cut to fit; the panel has the whole text.
+              <Button
+                kind="link"
+                className="tb-state err-line"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenError(turn);
+                }}
+              >
+                {stateLabel(turn)}
+                {turn.error && ` · ${turn.error}`}
+              </Button>
+            ) : (
+              <span className={`tb-state ${turnStateClass(turn)}`}>
+                {turnAtWork(turn.state) && stopping ? STATE.stopping : replyIn ? STATE.finishing : stateLabel(turn)}
+              </span>
+            )
           )}
           {/* No live line yet (its events have not come): Stop sits by the
               foot's state instead. */}
@@ -943,6 +960,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   session,
   selectedTurn,
   onSelectTurn,
+  onOpenError,
   level = 'turn',
   panelOpen = true,
   agentName,
@@ -1090,9 +1108,10 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // caller may pass new ones on each of its renders; these call the latest,
   // so a caller's render that leaves the turns as they were renders none of
   // them again. One the caller does not give stays absent.
-  const latest = useRef({ onSelectTurn, onOpenSession, onStopAsked });
-  latest.current = { onSelectTurn, onOpenSession, onStopAsked };
+  const latest = useRef({ onSelectTurn, onOpenError, onOpenSession, onStopAsked });
+  latest.current = { onSelectTurn, onOpenError, onOpenSession, onStopAsked };
   const selectTurn = useCallback((t: Turn) => latest.current.onSelectTurn(t), []);
+  const openError = useCallback((t: Turn) => (latest.current.onOpenError ?? latest.current.onSelectTurn)(t), []);
   const openSessionOf = useCallback((id: string) => latest.current.onOpenSession?.(id), []);
   const stopAsked = useCallback(
     (id: string) => (latest.current.onStopAsked ? latest.current.onStopAsked(id) : Promise.resolve('not-running' as const)),
@@ -1977,6 +1996,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                   now={liveEvents ? now : 0}
                   stopping={!!stopping?.has(turn.id)}
                   onSelect={selectTurn}
+                  onOpenError={openError}
                   onOpenSession={onOpenSession ? openSessionOf : undefined}
                   onStopAsked={onStopAsked ? stopAsked : undefined}
                   onStopTurn={canStop && turn.id === stopTarget?.id ? stopLast : undefined}
