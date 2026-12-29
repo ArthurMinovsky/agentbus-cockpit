@@ -733,9 +733,9 @@ describe('The mode mark', () => {
   it('is on the agent, not the session: no session row carries a mode mark, whatever its mode', async () => {
     const svc = fakeService({
       sessions: [
-        row('box', { sandbox: true, mode: 'copy' }),
-        row('copy', { sandbox: true, mode: 'copy', last: '2026-11-05T09:02:00Z' }),
-        row('plain', { sandbox: false, mode: 'direct', last: '2026-11-05T09:01:00Z' }),
+        row('box', { mode: 'copy' }),
+        row('copy', { mode: 'copy', last: '2026-11-05T09:02:00Z' }),
+        row('plain', { mode: 'direct', last: '2026-11-05T09:01:00Z' }),
       ],
       events: { box: oneTurn('box', 'hi'), copy: oneTurn('copy', 'hi'), plain: oneTurn('plain', 'hi') },
       agents: AGENTS,
@@ -743,32 +743,6 @@ describe('The mode mark', () => {
     const r = await mount(svc);
     expect(r.container.querySelectorAll('#sessions .sess').length).toBe(3);
     expect(r.container.querySelector('#sessions .sess .s-sandbox, #sessions .sess .mode-ic')).toBeNull();
-    r.unmount();
-  });
-});
-
-describe('The Discarded mark', () => {
-  const marks = (r: { container: HTMLElement }) =>
-    Array.from(r.container.querySelectorAll('#convo .tb-discarded')).map((e) => e.textContent);
-
-  it('marks a turn the record says a discard dropped', async () => {
-    const svc = fakeService({
-      sessions: [row('s1', { resumable: true })],
-      events: { s1: oneTurn('s1', 'first') },
-      turnFields: { 'T1-s1': { discarded: true } },
-    });
-    const r = await mount(svc);
-    expect(marks(r)).toEqual(['Discarded']);
-    r.unmount();
-  });
-
-  it('marks a turn when a workspace.discarded event names it, live', async () => {
-    const svc = fakeService({ sessions: [row('s1', { resumable: true })], events: { s1: oneTurn('s1', 'first') } });
-    const r = await mount(svc);
-    expect(marks(r)).toEqual([]);
-    await svc.push(ev({ session: 's1', kind: 'workspace.discarded', discarded: { dropped_turns: ['T1-s1'] } }));
-    await settle();
-    expect(marks(r)).toEqual(['Discarded']);
     r.unmount();
   });
 });

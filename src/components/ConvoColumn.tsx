@@ -35,7 +35,6 @@ import { NO_FOLDER, PRODUCT, SESSION, SESSIONS, STATE } from '../words';
 import { formatDuration, formatWhen } from '../utils/format';
 import { commandsAfter } from '../data/shell';
 import { BackButton } from './BackButton';
-import { TOO_BIG } from './Changes';
 import { endTop, followsEnd, replyStartTop } from '../utils/autoscroll';
 import { earlierTurns, turnTotal } from '../data/turnRows';
 import { ListFeed, useListRead } from '../data/listEvents';
@@ -138,18 +137,14 @@ interface ConvoColumnProps {
   onStopCommand?: (id: string) => Promise<'stopping' | 'not-running'>;
   // The turns the person asked to stop that have not ended yet.
   stopping?: ReadonlySet<string>;
-  // Turns whose file changes a Discard dropped: each carries a small
-  // "Discarded" mark. The record's own turn.discarded is folded in with this.
-  discardedTurns?: ReadonlySet<string>;
   // Given only by a source that streams: the session's latest turn with its
   // events. A running turn then shows one live status line where its reply
   // will be. Recorded data has none, and its turns show as they are.
   live?: LiveTurn;
   // A prompt to put in the message box. It replaces the draft once, and is
   // then handed back with onPrefillTaken. The person edits it and presses
-  // Send; nothing is sent by itself. Its agent is not used here: a session
-  // keeps its one agent.
-  prefill?: { session: string; text: string; agent?: string } | null;
+  // Send; nothing is sent by itself.
+  prefill?: { session: string; text: string } | null;
   onPrefillTaken?: () => void;
   // What the person had typed in this session's box when they last left it,
   // kept by the caller so it outlives a switch to another session and back.
@@ -174,12 +169,6 @@ interface ConvoColumnProps {
   // Given when the source can name sessions: a new title for this one.
   // Rejects with the API's words.
   onRename?: (sessionId: string, title: string) => Promise<void>;
-  // While the conversation has work not yet in the person's folder: how many
-  // files, and Review, which opens the apply preview in the right panel.
-  // tooBig: the copy has too many files to track, so no count and no Review.
-  applyBar?: { count: number; onReview: () => void; tooBig?: boolean } | null;
-  // Whether there is such work is still being read.
-  barLater?: boolean;
   // The session's "!" commands from before AgentBus 0.5, oldest first, shown
   // read-only between its turns. A "!" message now runs its line as a turn
   // of the shell agent in this session, shown as a command.
@@ -490,27 +479,6 @@ export function selectsText(el: Element): boolean {
   return (!!sel.anchorNode && el.contains(sel.anchorNode)) || (!!sel.focusNode && el.contains(sel.focusNode));
 }
 
-// The harnesses of the agents that wrote the changes being applied, for the
-// Review note that warns when the reviewer shares one. applying is the
-// preview's turns (every turn whose changes Apply would carry), not the
-// latest turn: Review asks in the same session, so the latest turn may be a
-// reviewer's. A turn not loaded adds nothing. Each turn's recorded harness,
-// so a saved agent deleted since still counts; an older record without it is
-// resolved through the saved agent that ran it.
-export function authorHarnesses(
-  turns: Turn[],
-  applying: readonly string[],
-  saved?: Pick<SavedAgent, 'id' | 'harness'>[]
-): string[] {
-  const out = new Set<string>();
-  for (const t of turns) {
-    if (!applying.includes(t.id) || t.agent === SHELL_HARNESS) continue;
-    const h = t.agent || (t.agentId ? saved?.find((a) => a.id === t.agentId)?.harness ?? t.agentId : '');
-    if (h) out.add(h);
-  }
-  return [...out];
-}
-
 // The text Edit puts back in the box for a queued message. A command goes
 // back with its "!": one sent from this page kept it, and one read from the
 // record holds only its line, so it gets it back whatever the line starts
@@ -693,9 +661,8 @@ interface TurnBlockProps {
   // The events a running turn's status is read from, and the clock for it.
   liveEvents?: CockpitEvent[];
   now: number;
-  // The person asked to stop it, and a Discard dropped its changes.
+  // The person asked to stop it.
   stopping: boolean;
-  discarded: boolean;
   onSelect: (turn: Turn) => void;
   onOpenSession?: (sessionId: string) => void;
   onStopAsked?: (turn: string) => Promise<'stopping' | 'not-running'>;
@@ -721,7 +688,6 @@ const TurnBlock = React.memo(function TurnBlock({
   liveEvents,
   now,
   stopping,
-  discarded,
   onSelect,
   onOpenSession,
   onStopAsked,
@@ -967,11 +933,6 @@ const TurnBlock = React.memo(function TurnBlock({
           {/* No live line yet (its events have not come): Stop sits by the
               foot's state instead. */}
           {!showLive && stopSlot}
-          {(turn.discarded || discarded) && (
-            <span className="tb-discarded" title="A Discard dropped this turn's changes">
-              Discarded
-            </span>
-          )}
           <span className="tb-stat">
             {folder ? (
               <>
@@ -1026,7 +987,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   onStopCommand,
   onStopAsked,
   stopping,
-  discardedTurns,
   live,
   prefill,
   onPrefillTaken,
@@ -1048,8 +1008,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   onPending,
   queuedTurns,
   onRename,
-  applyBar,
-  barLater,
   commands,
   onBack,
   archived,
@@ -1077,9 +1035,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     onDraftChange?.(session.id, draft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, session.id]);
-  // The apply bar was not known when the session was drawn: its line is kept
-  // free, so the messages stay where they are when it comes.
-  const [keepBar] = useState(!!barLater);
   // The header's name is being edited.
   const [renaming, setRenaming] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -2067,7 +2022,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                   // others get a fixed value, so its ticks leave them alone.
                   now={liveEvents ? now : 0}
                   stopping={!!stopping?.has(turn.id)}
-                  discarded={!!discardedTurns?.has(turn.id)}
                   onSelect={selectTurn}
                   onOpenSession={onOpenSession ? openSessionOf : undefined}
                   onStopAsked={onStopAsked ? stopAsked : undefined}
@@ -2163,31 +2117,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                 />
               );
             })}
-          </div>
-        )}
-        {applyBar?.tooBig ? (
-          <div className="apply-bar too-big">
-            <span className="ab-dot" aria-hidden="true">
-              ●
-            </span>
-            <span className="ab-text">{TOO_BIG}</span>
-          </div>
-        ) : applyBar && applyBar.count > 0 ? (
-          <div className="apply-bar">
-            <span className="ab-dot" aria-hidden="true">
-              ●
-            </span>
-            <span className="ab-text">
-              {applyBar.count} {applyBar.count === 1 ? 'file' : 'files'} changed, not applied
-            </span>
-            <Button kind="link" className="ab-review" onClick={applyBar.onReview}>
-              Changes ▸
-            </Button>
-          </div>
-        ) : keepBar && (
-          // As tall as the bar: its link is the tallest part.
-          <div className="apply-bar" aria-hidden="true" style={{ visibility: 'hidden' }}>
-            <span className="ab-review">&nbsp;</span>
           </div>
         )}
         {offers}

@@ -39,7 +39,7 @@ async function open(opts: { events?: CockpitEvent[]; row?: Partial<SessionSummar
   });
   const getArchiveEvents = vi.fn(async (_id: string) => events);
   const base = liveReplay(finished);
-  const rows = async () => (await base.source.getSessions()).map((s) => ({ ...s, sandbox: true, mode: 'copy' as const, last: LAST, archived: stored, ...opts.row }));
+  const rows = async () => (await base.source.getSessions()).map((s) => ({ ...s, mode: 'copy' as const, last: LAST, archived: stored, ...opts.row }));
   const lr = liveReplay(finished, {
     getSessions: rows,
     archiveSession,
@@ -117,7 +117,7 @@ describe('Archive, where it removes files', () => {
   });
 
   it('a Direct session has no copy, so nothing is said of one', async () => {
-    const s = await open({ row: { sandbox: false, mode: 'direct' } });
+    const s = await open({ row: { mode: 'direct' } });
     await click(s.btn());
     await flush();
     expect(s.ask()!.querySelector('.nd-note')!.textContent).toBe(archiveLine('direct'));

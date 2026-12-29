@@ -8,7 +8,7 @@ import { STATE } from '../words';
 import { Usage } from '../types';
 import { AuthSession, createAuthSession, stopIfEnded } from './connection';
 import type { ApiOrigin } from './turns';
-import { apiError, statusError } from './turnNotReady';
+import { apiError, statusError } from './apiError';
 import { turnOver, TurnState, withTurnState } from './turnState';
 
 // A turn's state, with A2A's names (turnState.ts maps an older service's).
@@ -57,8 +57,6 @@ export interface ApiTurn {
   // may start at once, and from a service that does not send it.
   not_before?: string;
   stopped?: boolean;
-  // True when a Discard dropped this turn's file changes, from the record.
-  discarded?: boolean;
   unsettled?: boolean;
   error?: string;
   outcome?: string;

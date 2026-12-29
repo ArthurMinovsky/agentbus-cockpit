@@ -1,5 +1,4 @@
 import type { Told } from './data/listEvents';
-import type { WorkspaceOutcome } from './data/outcome';
 import type { FolderInfo } from './data/folders';
 import type { FolderListing } from './data/folderBrowse';
 import type { TurnState } from './data/turnState';
@@ -151,11 +150,6 @@ export interface Turn {
   outputBytes?: number;
   // True when the person stopped the turn (POST /api/v0/turns/<id>/stop).
   stopped?: boolean;
-  // True when a Discard dropped this turn's file changes (its id was in a
-  // workspace.discarded event's dropped_turns). The conversation stays; the
-  // turn carries a small "Discarded" mark. The record keeps it durably; the
-  // cockpit also sets it live when a discard it made returns.
-  discarded?: boolean;
   outcome?: string;
   // Sums the turn's replies that carried usage; null when none did.
   usage: Usage | null;
@@ -236,21 +230,20 @@ export interface TurnList {
 }
 
 // Where a session's edits land, its workspace's mode, and nothing else. direct:
-// in the person's folder. copy: in a copy of it; changes are applied on request.
+// in the person's folder. copy: in a copy of it, for a session from before 0.7.7
+// only: Copy is retired, so it is to read and takes no more turns.
 export type WorkspaceMode = 'direct' | 'copy';
 
-// A session's mode: its own field, else from sandbox (the recorded files: true
-// is a copy). A mode with another name is a copy, as control reads sandbox, a
-// mode before 0.7.4.
-export function modeOf(s: { mode?: string; sandbox?: boolean }): WorkspaceMode {
-  if (s.mode) return s.mode === 'direct' ? 'direct' : 'copy';
-  return s.sandbox ? 'copy' : 'direct';
+// A session's mode. The recorded files name none, and are Direct. A mode with
+// another name is a copy, as control reads sandbox, a mode before 0.7.4.
+export function modeOf(s: { mode?: string }): WorkspaceMode {
+  return !s.mode || s.mode === 'direct' ? 'direct' : 'copy';
 }
 
 // Where a session works: its mode, or none for one with no folder (0.7.5). That
-// one runs in scratch files on one machine, with no copy and nothing to apply.
+// one runs in scratch files on one machine.
 export type SessionPlace = WorkspaceMode | 'none';
-export const placeOf = (s: { noFolder?: boolean; mode?: string; sandbox?: boolean }): SessionPlace => (s.noFolder ? 'none' : modeOf(s));
+export const placeOf = (s: { noFolder?: boolean; mode?: string }): SessionPlace => (s.noFolder ? 'none' : modeOf(s));
 
 export interface SessionSummary {
   id: string;
@@ -268,15 +261,9 @@ export interface SessionSummary {
   // The reference of the folder, when the source gives it.
   folder_ref?: string;
   // The session's workspace, where its turns run (GET /api/v0/sessions folds
-  // it in). Apply, Discard and the changes preview act on this workspace; with
-  // none, the cockpit offers neither (there is no backward-compatible path).
+  // it in).
   workspace?: string;
-  // The session's mode, its workspace's: true when it runs in a copy behind a
-  // wall whose changes are applied on request, false when it runs
-  // in the folder as it is.
-  sandbox?: boolean;
-  // The workspace's mode (see WorkspaceMode). Absent in the recorded
-  // files: sandbox true is then a copy.
+  // The workspace's mode (see WorkspaceMode). Absent in the recorded files.
   mode?: WorkspaceMode;
   // True for a session started with no folder. folder is then absent: what the
   // service sends there is its scratch, which no screen shows.
@@ -299,7 +286,7 @@ export interface SessionSummary {
   mine?: boolean;
   // True when the session is archived (PATCH archived: true): hidden from the
   // default list. It can still take a turn, so the cockpit still offers Send.
-  // From 0.7.2 its home and its copy are removed (data/lifecycle.ts).
+  // From 0.7.2 its home is removed (data/lifecycle.ts).
   archived?: boolean;
   // The origin of the session's first turn (GET /api/v0/sessions): kind asked
   // when an agent's turn asked for this session (ask_agent). Absent for a
@@ -567,178 +554,6 @@ export interface RunRequest {
   // workspace POST answered 202), so a form can show the folder as checking.
   // Never sent.
   onChecking?: () => void;
-}
-
-// GET /api/v0/workspaces/<id>, as the cockpit reads it: the folders, each
-// with the name its files are listed under. One folder has no name.
-export interface WorkspaceInfo {
-  workspace: string;
-  folders?: { name?: string; folder?: string; folder_ref?: string }[];
-  last_action?: LastAction;
-}
-
-// A workspace's latest action (apply, discard, update or close), as the
-// workspace routes name it: its kind, the event its 202 named, and its state.
-// Shown, never followed: an action is followed by its own event.
-export interface LastAction {
-  kind?: string;
-  event?: string;
-  state?: string;
-  time?: string;
-}
-
-// One row of GET /api/v0/workspaces, as the Runners page reads it. machine is
-// the con_ id of the machine that owns the folder, absent for the service's
-// own; closed is when Close removed the copy; head_turn is the latest turn
-// with changes and applied_turn the latest one applied.
-export interface WorkspaceRow {
-  workspace: string;
-  sandbox: boolean;
-  mode?: WorkspaceMode;
-  created: string;
-  machine?: string;
-  folder?: string;
-  folder_ref?: string;
-  folders?: { name?: string; folder?: string; folder_ref?: string }[];
-  closed?: string;
-  head_turn?: string;
-  applied_turn?: string;
-  last_action?: LastAction;
-}
-
-// POST /api/v0/workspaces/<id>/close: 202 queued with the event to follow on
-// GET /api/v0/workspaces/<id>/outcome (it ends in workspace.closed or
-// workspace.failed); closed with already when it was closed before.
-export interface CloseState {
-  state?: string;
-  event?: string;
-  already?: boolean;
-  error?: string;
-}
-
-// GET /api/v0/turns/<id>/diff, as the cockpit reads it: what one turn
-// changed, ran and called.
-export interface TurnDiffFile {
-  path: string;
-  change: 'added' | 'modified' | 'deleted';
-  size: number;
-  diff?: string;
-  diff_left_out?: boolean;
-  content?: string;
-}
-
-// An apply: the 202 reply (queued, with the event to follow) and, read from
-// the outcome route, how it ended: applied, refused (conflicts lists each file
-// and why) or failed.
-export interface ApplyState {
-  // none, queued, running, applied, refused or failed.
-  state: string;
-  event?: string;
-  // When the record wrote the outcome (a refusal's time).
-  time?: string;
-  // The turn the apply was asked for. An apply makes the folder as the
-  // session was at that turn: every turn not yet applied, up to it. With
-  // already, the turn whose apply covered this one.
-  turn?: string;
-  already?: boolean;
-  files?: string[];
-  // All the files written or removed: files may list fewer (truncated).
-  count?: number;
-  truncated?: boolean;
-  conflicts?: { path: string; why: string; markers?: boolean }[];
-  error?: string;
-}
-
-// POST /api/v0/workspaces/<id>/discard: 202 queued with the event to follow.
-// What it dropped (dropped_turns) is on the outcome, not here.
-export interface DiscardState {
-  state?: string;
-  event?: string;
-  error?: string;
-}
-
-// POST /api/v0/workspaces/<id>/update: merging the person's folder as it is
-// now into the copy, so the session's unapplied work sits on top of the
-// folder and the next apply writes only that work. updated is true on a clean
-// merge; on a conflict, conflicts names the files that changed on both sides and
-// nothing changed.
-// The reply is 202 queued with the event to follow; how it ended (updated,
-// conflict with its files, merged with unresolved files, or failed) is on the
-// outcome.
-export interface UpdateState {
-  state?: string;
-  event?: string;
-  error?: string;
-}
-
-// GET /api/v0/sessions/<id>/changes: what applying the conversation now
-// would do, computed by the runner with the same code as Apply, writing
-// nothing. files lists every file the apply would write or remove and each
-// conflicting file, each diffed against the person's folder now.
-export interface ApplyPreviewFile {
-  path: string;
-  change: 'added' | 'modified' | 'deleted';
-  added?: number;
-  removed?: number;
-  diff?: string;
-  diff_left_out?: boolean;
-}
-
-export interface ApplyPreview {
-  session: string;
-  isolated: boolean;
-  // Files or conflicts are not empty.
-  unapplied: boolean;
-  // The turn "Apply to my folder" applies (POST /api/v0/turns/<turn>/apply).
-  turn?: string;
-  turns?: string[];
-  files: ApplyPreviewFile[];
-  count: number;
-  truncated?: boolean;
-  diffs_cut?: boolean;
-  // When this preview was taken; a reused preview is as of then, not now.
-  previewed_at?: string;
-  // The changes.previewed event this is from, and the store; next_before
-  // pages the same preview.
-  event?: string;
-  store?: string;
-  next_before?: number | null;
-  // Out of date: the session changed after this preview was taken, but a fresh
-  // one could not run (the runner is offline). why says so.
-  stale?: boolean;
-  // Each file the person changed in their folder since: an apply refuses it.
-  // markers: the file still holds the conflict markers an update's merge
-  // left (the agent combining it clears it), rather than a folder change.
-  conflicts: { path: string; why: string; markers?: boolean }[];
-  // Why there is nothing to apply (not isolated, or closed), or why it is stale.
-  why?: string;
-}
-
-// GET /api/v0/turns/<id>/diff: the turn's summary. Each list is on its own
-// paged route: the file changes at /changes, the model calls at /calls, the
-// tool calls (with their commands) at /tools.
-export interface TurnDiff {
-  turn: string;
-  session: string;
-  state: string;
-  files: {
-    isolated: boolean;
-    count: number;
-  } | null;
-  model_calls: { count: number };
-  tools: { count: number };
-  apply: ApplyState;
-}
-
-// GET /api/v0/turns/<id>/changes: a page of the turn's changed files. Page
-// older files with before set to the previous page's next_before.
-export interface TurnChangesPage {
-  count: number;
-  truncated?: boolean;
-  diffs_cut?: boolean;
-  content_left_out?: boolean;
-  changes: TurnDiffFile[];
-  next_before: number | null;
 }
 
 // The reply to POST /api/v0/turns: the session, and the turn it started.
@@ -1197,7 +1012,7 @@ export interface DataSource {
   // the session has not finished a turn on this service yet (so it has no
   // record to carry the flag). Rejects with the API's words.
   archiveSession?(sessionId: string, archived: boolean): Promise<'ok' | 'running'>;
-  // Whether an archive removes the session's home and copy
+  // Whether an archive removes the session's files
   // (data/lifecycle.ts), from the OpenAPI description of the build that
   // answers now. False: it only hides the session. Rejects when it is not
   // known.
@@ -1214,46 +1029,6 @@ export interface DataSource {
   // the stop (202, also when it was already stopping), 'not-running' when the
   // turn has already ended (409). Rejects with an Error in the API's own words.
   stopTurn?(turnId: string): Promise<'stopping' | 'not-running'>;
-  // A source that keeps isolated copies has these: one turn's full diff, and
-  // applying its changes to the person's folder. apply resolves with the
-  // API's answer on 200, 202 and 409 (a refusal names each file); any other
-  // failure rejects with the API's words.
-  getTurnDiff?(sessionId: string, turnId: string): Promise<TurnDiff>;
-  getTurnChanges?(sessionId: string, turnId: string, before?: number): Promise<TurnChangesPage>;
-  // A source that keeps copies has these, each on the workspace the
-  // session's turns run in (its `workspace` field). applyWorkspace writes the
-  // workspace's unapplied changes to the person's folder, up to `turn` when
-  // given (POST /api/v0/workspaces/{id}/apply); it resolves on 200, 202 and 409
-  // (a refusal names each file). discardWorkspace drops them instead (POST
-  // /api/v0/workspaces/{id}/discard). Any other failure rejects with the API's
-  // words.
-  applyWorkspace?(workspace: string, turn?: string): Promise<ApplyState>;
-  discardWorkspace?(workspace: string): Promise<DiscardState>;
-  // updateWorkspace merges the person's folder as it is now into the copy, so a
-  // later apply writes only the session's work (POST
-  // /api/v0/workspaces/{id}/update): the calm way forward when an apply is
-  // refused because the folder changed. It resolves on 200 (updated or
-  // conflict), 202 and 409; any other failure rejects with the API's words.
-  // mode merge: a conflict leaves both sides in the files between conflict
-  // markers for the agent to combine (state merged, unresolved), instead of
-  // changing nothing.
-  updateWorkspace?(workspace: string, mode?: 'merge'): Promise<UpdateState>;
-  // What applying the workspace now would do (a dry run,
-  // GET /api/v0/workspaces/{id}/changes): the files not yet in the person's
-  // folder, their diffs and conflicts. Rejects with the API's words.
-  getWorkspaceChanges?(workspace: string, fresh?: boolean): Promise<ApplyPreview>;
-  // The workspace's record (GET /api/v0/workspaces/{id}): its folders, for
-  // grouping a review by folder. Rejects with the API's words.
-  getWorkspace?(workspace: string): Promise<WorkspaceInfo>;
-  // Every workspace (GET /api/v0/workspaces), for the Runners page; null on a
-  // service without the route. closeWorkspace removes a workspace's
-  // copy (POST /api/v0/workspaces/{id}/close); sessions and the record stay.
-  // It resolves on 200 and 202; any other answer rejects with the API's words.
-  listWorkspaces?(): Promise<WorkspaceRow[] | null>;
-  closeWorkspace?(workspace: string): Promise<CloseState>;
-  // GET /api/v0/workspaces/{id}/outcome?event=: how the action whose 202 named
-  // event stands, waiting or ended.
-  getWorkspaceOutcome?(workspace: string, event: string): Promise<WorkspaceOutcome>;
   // A source that keeps request bodies has this: one model call's request
   // and reply by its turn and exchange. Rejects with an Error in the API's
   // own words.

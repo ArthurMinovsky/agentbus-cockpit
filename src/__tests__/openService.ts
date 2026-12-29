@@ -45,8 +45,6 @@ const turn = (session: string, n: number, state = 'completed'): Row => ({
 export interface OpenService {
   turns: Record<string, Row[]>;
   queued: Row[];
-  // What each session's copy holds that is not applied: its files.
-  unapplied: Record<string, number>;
   // The answer to one GET: its status and body.
   get(path: string, params: URLSearchParams): [number, unknown];
   // The event with the next seq, for the stream.
@@ -62,7 +60,6 @@ export function openService(first = 'short'): OpenService {
     old: many('old', 2),
   };
   const queued: Row[] = [{ ...turn('busy', 4, 'submitted'), number: undefined, started_seq: undefined, started: undefined, ended: undefined, asked: at(4) }];
-  const unapplied: Record<string, number> = { short: 2, long: 1, busy: 0, old: 0 };
   let seq = SEQ;
   const base = { client: '', folder: '/w/app', folder_ref: 'f1', resumable: true, first_agent: 'claude', first_agent_id: AGENT, agent: 'claude', agent_id: AGENT, usage: { input_tokens: 10, output_tokens: 5 }, cost_usd: 1, cost_complete: true };
   const sessions = () =>
@@ -78,8 +75,8 @@ export function openService(first = 'short'): OpenService {
         turns: turns[id].length,
         state: turns[id].at(-1)!.state,
         workspace: `ws_${id}`,
-        sandbox: true,
-        mode: 'copy',
+        // The archived one is an old Copy session.
+        mode: id === 'old' ? 'copy' : 'direct',
         archived: id === 'old',
       }));
   const events = (t: Row): CockpitEvent[] => {
@@ -123,13 +120,6 @@ export function openService(first = 'short'): OpenService {
       ];
       return [200, { store: 'st', events: t ? events(t) : kinds.includes('archived') && evs[1] === 'old' ? gone : [], next_after: null }];
     }
-    const ws = p.match(/^workspaces\/ws_([^/]+)(\/changes)?$/);
-    if (ws && ws[2]) {
-      const n = unapplied[ws[1]] ?? 0;
-      const files = Array.from({ length: n }, (_, i) => ({ path: `src/f${i}.ts`, change: 'modified', added: 1, removed: 0, diff: '' }));
-      return [200, { workspace: `ws_${ws[1]}`, isolated: true, unapplied: n > 0, turn: turns[ws[1]].at(-1)!.id, files, count: n, conflicts: [], next_before: null, store: 'st' }];
-    }
-    if (ws) return [200, { workspace: { id: `ws_${ws[1]}`, folders: [{ name: 'app' }] } }];
     if (p === 'agents') return [200, { agents: [{ id: AGENT, name: 'Builder', harness: 'claude', access: 'subscription' }] }];
     if (p === 'secrets') return [200, { secrets: [] }];
     if (p === 'runners')
@@ -146,7 +136,6 @@ export function openService(first = 'short'): OpenService {
   return {
     turns,
     queued,
-    unapplied,
     get,
     event: (e) => ({ id: `p${++seq}`, seq, time: at(LONG + 1), session: 'short', ...e }) as CockpitEvent,
   };

@@ -1,13 +1,10 @@
-import { CommandsTable } from './CommandLine';
 import { composing } from '../utils/composing';
-import { commandEnded } from '../data/commands';
-import { ApiCommand, ApiTurn } from '../data/jobs';
+import { ApiTurn } from '../data/jobs';
 import { turnAtWork } from '../data/turnState';
 import { waitOf, waitWord } from '../data/waitWord';
 import { useNow } from '../utils/useNow';
-import type { WorkspaceOutcome } from '../data/outcome';
 import React, { useEffect, useState } from 'react';
-import { CloseState, PendingMachine, RunnerInfo, SavedAgent, WorkspaceRow } from '../types';
+import { PendingMachine, RunnerInfo, SavedAgent } from '../types';
 import { formatAgo } from '../utils/format';
 import { Facts, InfoPanel, InfoPart } from './InfoPanel';
 import { HomeLogins } from './HomeLogins';
@@ -18,7 +15,6 @@ import { MachineIcon, Status } from './Icons';
 import { Notice, WithCode } from './Notice';
 import { Row, RowAction, Rows } from './Row';
 import { cantCheck, ineligibleWords, loginOf } from './SignInDot';
-import { useWorkspaces, WorkspacesApi, WorkspacesTable } from './Workspaces';
 import { FolderInfo } from '../data/folders';
 import { machineName, reasonWords } from '../data/machines';
 import { harnessName, LOADING, STATE } from '../words';
@@ -47,17 +43,8 @@ export interface MachinesProps extends RunnersState {
   // PUT /api/v0/runners/{id}/turns-at-once. Undefined: the number is shown,
   // not edited.
   setTurnsAtOnce?: (id: string, n: number | null) => Promise<unknown>;
-  // The workspaces, under the machine that holds each, with Close.
-  workspaces?: WorkspacesApi;
-  // The folders the service lists: a workspace's folder by its ref, and the
-  // folders each machine holds.
+  // The folders each machine holds, as the service lists them.
   folders?: FolderInfo[];
-  // The title of the session whose turns run in a workspace: its task.
-  taskOf?: (workspace: string) => string | undefined;
-  // The commands agents handed to AgentBus; each machine lists its queued and
-  // running ones. onStopCommand: absent, no Stop.
-  commands?: ApiCommand[];
-  onStopCommand?: (id: string) => Promise<'stopping' | 'not-running'>;
 }
 
 const Sep = () => <span className="sep">·</span>;
@@ -69,25 +56,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // page, so the pick lives while the queue is shown.
 export function useMachines(m: MachinesProps | undefined): { list: React.ReactNode; detail: React.ReactNode; queue: React.ReactNode } {
   const [picked, setPicked] = useState<string | null>(null);
-  const ws = useWorkspaces(m?.workspaces);
   if (!m) return { list: null, detail: null, queue: null };
-  const { runners, error, pending, reload, actions, workspaces, folders, taskOf, commands, onStopCommand, queue, setTurnsAtOnce } = m;
+  const { runners, error, pending, reload, actions, folders, queue, setTurnsAtOnce } = m;
   const waiting = pending ?? [];
   // Nothing is shown until one is picked, and nothing once it left the list.
   const shownPending = waiting.find((p) => p.id === picked);
   const shown = runners?.find((r) => r.id === picked);
   const pick = (id: string) => setPicked((x) => (x === id ? null : id));
   const close = () => setPicked(null);
-  // A workspace with no machine id is on the service's own machine. The API
-  // does not say which runner that is, so the first runner listed takes them:
-  // the only one, in agentbus up.
-  const home = runners?.find((r) => r.role !== 'connector' && r.machine);
-  const onMachine = (r: RunnerInfo) => (w: WorkspaceRow) => (w.machine ? w.machine === r.machine : r.id === home?.id);
-  const wsOf = (r: RunnerInfo): WorkspaceRow[] => (ws.rows ?? []).filter(onMachine(r));
-  const cmdsOf = (r: RunnerInfo): ApiCommand[] => {
-    const here = new Set((ws.rows ?? []).filter(onMachine(r)).map((w) => w.workspace));
-    return (commands ?? []).filter((c) => !commandEnded(c) && here.has(c.workspace));
-  };
   const foldersOf = (r: RunnerInfo): FolderInfo[] =>
     (folders ?? []).filter((f) => (f.machine && r.machine ? f.machine === r.machine : f.runner === r.id));
   const after = () => {
@@ -117,10 +93,6 @@ export function useMachines(m: MachinesProps | undefined): { list: React.ReactNo
       loginsUnconfirmed={error !== null}
       onClose={close}
       folders={foldersOf(shown)}
-      commands={commands && { list: cmdsOf(shown), taskOf, stop: onStopCommand }}
-      workspaces={
-        workspaces && { rows: wsOf(shown), taskOf, error: ws.error, folders, close: workspaces.close, closing: ws.closing, stalled: ws.stalled, onClosing: ws.onClosing, outcome: workspaces.outcome, onClosed: ws.onClosed }
-      }
     />
   ) : null;
   return { list, detail, queue: <Queue queue={queue} runners={runners} /> };
@@ -422,29 +394,13 @@ const PendingDetail: React.FC<{ p: PendingMachine; moves?: RunnerInfo; actions?:
   );
 };
 
-// What RunnerDetail shows of the runner's workspaces, from the tab's one read.
-interface RunnerWorkspaces {
-  rows: WorkspaceRow[];
-  error: string | null;
-  folders?: FolderInfo[];
-  close: (workspace: string) => Promise<CloseState>;
-  closing: ReadonlySet<string>;
-  taskOf?: (workspace: string) => string | undefined;
-  stalled?: ReadonlyMap<string, number>;
-  onClosing: (workspace: string) => void;
-  outcome?: (workspace: string, event: string) => Promise<WorkspaceOutcome>;
-  onClosed?: (workspace: string, ok: boolean) => void;
-}
-
 const RunnerDetail: React.FC<{
   r: RunnerInfo;
   agents?: SavedAgent[];
   loginsUnconfirmed: boolean;
   onClose: () => void;
   folders: FolderInfo[];
-  workspaces?: RunnerWorkspaces;
-  commands?: { list: ApiCommand[]; taskOf?: (workspace: string) => string | undefined; stop?: (id: string) => Promise<'stopping' | 'not-running'> };
-}> = ({ r, agents, loginsUnconfirmed, onClose, folders, workspaces, commands }) => {
+}> = ({ r, agents, loginsUnconfirmed, onClose, folders }) => {
   const connector = r.role === 'connector';
   return (
     <InfoPanel title={r.name} status={<MachineStatus r={r} />} sub={connector ? 'connector' : 'machine'} onClose={onClose}>
@@ -465,14 +421,6 @@ const RunnerDetail: React.FC<{
         <p className="pg-note">
           A connector from before 0.5. It takes no work. Run <code>agentbus runner</code> on this machine instead.
         </p>
-      )}
-      {/* What a person acts on is first; what the machine reported is below. */}
-      {workspaces && (
-        <>
-          {workspaces.error && <Notice kind="error">{workspaces.error}</Notice>}
-          {commands && <CommandsTable commands={commands.list} taskOf={commands.taskOf} onStop={commands.stop} />}
-          <WorkspacesTable rows={workspaces.rows} taskOf={workspaces.taskOf} folders={workspaces.folders} close={workspaces.close} closing={workspaces.closing} stalled={workspaces.stalled} onClosing={workspaces.onClosing} outcome={workspaces.outcome} onClosed={workspaces.onClosed} />
-        </>
       )}
       {!connector && <HomeLogins machine={r} agents={agents} unconfirmed={loginsUnconfirmed} />}
       {!connector && r.harnesses.length > 0 && (

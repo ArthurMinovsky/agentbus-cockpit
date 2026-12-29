@@ -1,17 +1,16 @@
 // @vitest-environment jsdom
 // Commands agents handed to AgentBus (run_command): found through their ons,
-// read by id until they end, shown in the asking session and on the Runners page.
+// read by id until they end, shown in the asking session.
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMMAND_ENDED, CommandLine, OUTPUT_KEPT } from '../components/CommandLine';
 import { ConvoColumn } from '../components/ConvoColumn';
-import { WorkspacesApi } from '../components/Workspaces';
 import { commandEnd, commandIds, CommandsView, shortLine, useCommands } from '../data/commands';
 import { runningAsks, workTree } from '../data/tree';
 import { ApiCommand, ApiOn, ApiTurn, QueueSource, TurnsClient } from '../data/jobs';
 import { buildTurns, createEmptyUsage } from '../data/turns';
-import { RunnerInfo, SessionDetail, WorkspaceRow } from '../types';
-import { click, ev, flush, render, unmountAll, MachinesView } from './helpers';
+import { SessionDetail } from '../types';
+import { click, ev, flush, render, unmountAll } from './helpers';
 
 // The test's own clock: "2m 5s ago" stays 2m 5s however long the run takes.
 const now = Date.UTC(2026, 11, 1, 12, 0, 0);
@@ -222,44 +221,6 @@ describe('a command in the chat', () => {
     const msgs = [...r.container.querySelectorAll('#c-msgs .tb.pick, #c-msgs [data-command]')].map((e) => e.getAttribute('data-command') ?? 'turn');
     expect(msgs).toEqual(['turn', 'c_1', 'c_2']);
     expect(r.container.querySelector('.tb.pick + [data-command="c_1"], .tb.pick ~ [data-command="c_1"]')).not.toBeNull();
-  });
-});
-
-describe('a machine’s commands on the Runners page', () => {
-  const runners: RunnerInfo[] = [
-    { id: 'run_a', name: 'mac', role: 'runner', machine: 'con_a', online: true, last_seen: ago(0), labels: [], harnesses: [] },
-    { id: 'run_b', name: 'box', role: 'runner', machine: 'con_b', online: true, last_seen: ago(0), labels: [], harnesses: [] },
-  ];
-  const rows: WorkspaceRow[] = [
-    { workspace: 'ws_a', sandbox: true, machine: 'con_a', folder: '/a', created: ago(600) },
-    { workspace: 'ws_b', sandbox: true, machine: 'con_b', folder: '/b', created: ago(600) },
-  ];
-  const api: WorkspacesApi = { list: async () => rows, close: async () => ({ state: 'submitted' }) };
-
-  it('lists each machine’s queued and running commands with their task, and Stop', async () => {
-    const commands = [
-      cmd('c_1', { line: LONG }),
-      cmd('c_2', { state: 'submitted', line: 'make e2e' }),
-      cmd('c_3', { state: 'completed', exit_code: 0 }),
-      cmd('c_4', { workspace: 'ws_b', line: 'make other' }),
-    ];
-    const onStop = vi.fn(async () => 'stopping' as const);
-    const r = await render(
-      <MachinesView runners={runners} error={null} onBack={() => {}} workspaces={api} taskOf={(w) => (w === 'ws_a' ? 'Fix the gate' : undefined)} commands={commands} onStopCommand={onStop} />
-    );
-    await flush();
-    const ids = () => [...r.container.querySelectorAll('table.rn-commands tr[data-command]')].map((x) => x.getAttribute('data-command'));
-    expect(ids()).toEqual(['c_1', 'c_2']);
-    const row1 = r.container.querySelector('tr[data-command="c_1"]')!;
-    expect(row1.querySelector('.cmd-line')!.getAttribute('title')).toBe(LONG);
-    expect(row1.querySelector('.cmd-task')!.textContent).toBe('Fix the gate');
-    expect(row1.querySelector('.cmd-state')!.textContent).toMatch(/running · 2m \d+s/);
-    expect(r.container.querySelector('tr[data-command="c_2"] .cmd-state')!.textContent).toBe('submitted');
-    await click(row1.querySelector('.cmd-stop'));
-    expect(onStop).toHaveBeenCalledWith('c_1');
-    await click(r.container.querySelector('[data-runner="run_b"]'));
-    await flush();
-    expect(ids()).toEqual(['c_4']);
   });
 });
 

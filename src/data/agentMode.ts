@@ -1,7 +1,7 @@
 // An agent's mode: where its edits land, in the person's folder (Direct) or in
 // a copy (Copy). What it may do is its key's lines' to say (data/apiKeys.ts).
 // Copy is retired (0.7.7): no agent is made or set to it. One saved in it works
-// with no folder and in a copy made before. On a folder the service refuses it
+// with no folder. On a folder the service refuses it
 // (410 for a new session, 409 for a turn), until the person switches it to Direct.
 import { AgentBox, AgentFields, modeOf, SavedAgent, SessionPlace, WorkspaceMode } from '../types';
 

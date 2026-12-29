@@ -23,28 +23,22 @@ const events = [
 afterEach(() => vi.unstubAllGlobals());
 
 async function open(row: Partial<SessionSummary>) {
-  const getWorkspaceChanges = vi.fn(async () => ({ files: [], count: 0, unapplied: true }) as never);
   const base = liveReplay(events);
   const rows = async () => (await base.source.getSessions()).map((s) => ({ ...s, ...row }));
   const lr = liveReplay(events, {
     getSessions: rows,
-    getWorkspaceChanges,
-    applyWorkspace: vi.fn(),
-    discardWorkspace: vi.fn(),
-    updateWorkspace: vi.fn(),
-    getTurnDiff: vi.fn(async () => ({ files: [] }) as never),
     listRunners: async () => [{ id: NEON, machine: NEON, name: 'neon', role: 'runner', online: true, labels: [] }] as unknown as RunnerInfo[],
   } as Partial<DataSource>);
   const subscribe = lr.source.subscribe!;
   lr.source.subscribe = (cb, onSnapshot, onUp) => subscribe(cb, () => void rows().then((l) => onSnapshot?.(l)), onUp);
   const r = await render(<App dataSource={lr.source} />);
   await until(() => !!r.container.querySelector('#convo .tb'), 'the conversation');
-  return { r, c: r.container, getWorkspaceChanges };
+  return { r, c: r.container };
 }
 
 describe('a session with no folder', () => {
   it('says so in the header and the right panel, and shows no scratch path', async () => {
-    const { r, c, getWorkspaceChanges } = await open({ noFolder: true, folder: undefined, runner: NEON });
+    const { r, c } = await open({ noFolder: true, folder: undefined, runner: NEON });
     const where = c.querySelector('#c-head .c-where')!;
     expect(where.textContent).toBe('No folder');
     await until(() => where.getAttribute('title') === 'Works in scratch files on neon', 'the machine by name');
@@ -54,22 +48,16 @@ describe('a session with no folder', () => {
     await click(c.querySelector('#convo .tb'));
     await flush();
     expect(c.querySelector('#d-head .fold b')!.textContent).toBe('No folder');
-    expect([...c.querySelectorAll('#d-tabs .tab')].map((t) => t.textContent)).not.toContain('Changes');
     await click(c.querySelector('#p-head .crumb[data-level="session"]'));
     expect(c.querySelector('.sess-kvs')!.textContent).toMatch(/FolderNo folder$/);
     expect(c.querySelector('#right')!.textContent).not.toContain(SCRATCH);
-    // Nothing to apply, so nothing is read of it or offered.
-    expect(getWorkspaceChanges).not.toHaveBeenCalled();
-    expect(c.textContent).not.toMatch(/undefined|Review changes/);
+    expect(c.textContent).not.toMatch(/undefined/);
     r.unmount();
   });
 
-  it('a session with a folder keeps its folder and its Changes tab', async () => {
-    const { r, c } = await open({ folder: '/w/site', mode: 'direct', sandbox: false, workspace: 'ws_1' });
+  it('a session with a folder keeps its folder', async () => {
+    const { r, c } = await open({ folder: '/w/site', mode: 'direct', workspace: 'ws_1' });
     expect(c.querySelector('#c-head .c-where')!.textContent).toBe('site');
-    await click(c.querySelector('#convo .tb'));
-    await flush();
-    expect([...c.querySelectorAll('#d-tabs .tab')].map((t) => t.textContent)).toContain('Changes');
     r.unmount();
   });
 

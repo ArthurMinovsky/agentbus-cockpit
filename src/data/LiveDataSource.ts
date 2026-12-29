@@ -1,4 +1,3 @@
-import { readOutcome, WorkspaceOutcome } from './outcome';
 import { messageOf, MessageState, sentOf, STEER_API, takesSteer } from './steer';
 import { tellsLists, tellsMachines, Told } from './listEvents';
 import { ARCHIVE_KINDS, archiveRemoves } from './lifecycle';
@@ -33,16 +32,7 @@ import {
   SessionSummary,
   ShellRun,
   Started,
-  ApplyPreview,
-  ApplyState,
-  DiscardState,
-  UpdateState,
-  WorkspaceInfo,
-  WorkspaceRow,
-  CloseState,
   Turn,
-  TurnDiff,
-  TurnChangesPage,
   TurnContext,
   SessionContext,
   TurnDetail,
@@ -58,7 +48,7 @@ import { ApiTurn } from './jobs';
 import { extractCleanPrompt, turnDetail, turnOrigin } from './turns';
 import { stateWordOf, turnOver, turnState, withTurnState } from './turnState';
 import { AuthSession, createAuthSession, isUnauthorized, stopIfEnded } from './connection';
-import { apiError, statusError } from './turnNotReady';
+import { apiError, statusError } from './apiError';
 
 export interface LiveDataSourceConfig {
   baseUrl?: string; // defaults to http://127.0.0.1:8787
@@ -167,7 +157,6 @@ function turnRow(t: ApiTurn, n: number): Turn {
     exitCode: typeof t.exit_code === 'number' ? t.exit_code : undefined,
     outputBytes: typeof t.output_bytes === 'number' ? t.output_bytes : undefined,
     stopped: t.stopped === true || t.state === 'canceled' || undefined,
-    discarded: t.discarded === true || undefined,
     outcome: t.outcome,
     usage: t.usage ?? null,
     costUsd: typeof t.cost_usd === 'number' ? t.cost_usd : null,
@@ -1144,29 +1133,6 @@ export class LiveDataSource implements DataSource {
     return 'stopping';
   }
 
-  // GET /api/v0/turns/<id>/diff: the turn's summary (counts, cost, apply).
-  async getTurnDiff(sessionId: string, turnId: string): Promise<TurnDiff> {
-    const res = await this.request(
-      `${this.baseUrl}/api/v0/turns/${encodeURIComponent(turnId)}/diff?session=${encodeURIComponent(sessionId)}`,
-      { headers: this.headers() }
-    );
-    if (!res.ok) throw new Error(await apiError(res));
-    return res.json();
-  }
-
-  // GET /api/v0/turns/<id>/changes: a page of the turn's changed files. before
-  // is the previous page's next_before; absent for the newest page.
-  async getTurnChanges(sessionId: string, turnId: string, before?: number): Promise<TurnChangesPage> {
-    const q = new URLSearchParams({ session: sessionId });
-    if (before != null) q.set('before', String(before));
-    const res = await this.request(
-      `${this.baseUrl}/api/v0/turns/${encodeURIComponent(turnId)}/changes?${q.toString()}`,
-      { headers: this.headers() }
-    );
-    if (!res.ok) throw new Error(await apiError(res));
-    return res.json();
-  }
-
   // GET /api/v0/turns/<id>/context: the turn's context size, cache split and
   // what its largest prompt was made of. Read from the record, nothing stored.
   async getTurnContext(sessionId: string, turnId: string): Promise<TurnContext> {
@@ -1191,133 +1157,6 @@ export class LiveDataSource implements DataSource {
     );
     if (!res.ok) throw new Error(await apiError(res));
     return res.json();
-  }
-
-  // GET /api/v0/workspaces/<id>: the workspace's record, its folders.
-  async getWorkspace(workspace: string): Promise<WorkspaceInfo> {
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}`, { headers: this.headers() });
-    if (!res.ok) throw new Error(await apiError(res));
-    return res.json();
-  }
-
-  // GET /api/v0/workspaces: every workspace, newest first. null on a service
-  // without the route (404).
-  async listWorkspaces(): Promise<WorkspaceRow[] | null> {
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces`, { headers: this.headers() });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(await apiError(res));
-    const body = await res.json();
-    return Array.isArray(body?.workspaces) ? body.workspaces : [];
-  }
-
-  // POST /api/v0/workspaces/<id>/close: removes the workspace's copy. 202
-  // queued with the event to follow (workspace.closed says it ran); 200 closed
-  // with already. A 409 (another apply, discard, update or close in flight)
-  // and every other refusal reject with the API's words.
-  async closeWorkspace(workspace: string): Promise<CloseState> {
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/close`, {
-      method: 'POST',
-      headers: this.headers(),
-    });
-    if (res.ok) return res.json().catch(() => ({}));
-    throw new Error(await apiError(res));
-  }
-
-  // GET /api/v0/workspaces/<id>/changes: the apply preview, on the session's
-  // workspace. The runner answers within 30 s. A machine that is offline or
-  // does not answer is said plainly; other refusals are in the API's words.
-  // 409 while the workspace's turn job has not ended (the turn is not ready).
-  async getWorkspaceChanges(workspace: string, fresh?: boolean): Promise<ApplyPreview> {
-    const path = `${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/changes`;
-    const q = new URLSearchParams({ limit: '1000' });
-    if (fresh) q.set('fresh', 'true');
-    const res = await this.request(`${path}?${q.toString()}`, { headers: this.headers() });
-    if (!res.ok) {
-      if (res.status === 503) throw new Error('The machine with this folder is offline.');
-      if (res.status === 504) throw new Error('The machine with this folder did not answer in 30 seconds.');
-      // A 409 keeps its status: the turn may not have ended yet (turnNotReady).
-      throw statusError(await apiError(res), res.status);
-    }
-    const preview: ApplyPreview = await res.json();
-    // Page the rest of the stored preview's files, pinned to its event so every
-    // page is of the same snapshot, until next_before is null. Without this the
-    // files after the first page -- which the record kept -- never reach the
-    // panel. A page that fails leaves what was read; the panel's "more not
-    // listed" line still names the remainder.
-    const files = [...(preview.files || [])];
-    let before = preview.next_before;
-    // A later page can report the preview stale (the session changed since it
-    // was taken, runner offline) even when the first did not: carry that status
-    // out, so the panel still shows the out-of-date warning.
-    let stale = preview.stale;
-    let why = preview.why;
-    while (before !== null && before !== undefined && preview.event) {
-      const pq = new URLSearchParams({ limit: '1000', event: preview.event, before: String(before) });
-      const pr = await this.request(`${path}?${pq.toString()}`, { headers: this.headers() });
-      if (!pr.ok) break;
-      const page: ApplyPreview = await pr.json();
-      files.push(...(page.files || []));
-      if (page.stale) {
-        stale = true;
-        why = page.why ?? why;
-      }
-      before = page.next_before;
-    }
-    return { ...preview, files, next_before: null, stale, why };
-  }
-
-  // POST /api/v0/workspaces/<id>/apply: writes the workspace's unapplied
-  // changes to the person's folder, up to `turn` when given. 202 queued with
-  // the event to follow on the outcome route, which says applied, refused (each
-  // file and why) or failed. Any other status is an error in the API's words;
-  // 409 while the workspace's turn job has not ended (the turn is not ready).
-  async applyWorkspace(workspace: string, turn?: string): Promise<ApplyState> {
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/apply`, {
-      method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(turn ? { turn } : {}),
-    });
-    if (res.ok) return res.json();
-    // A 409 keeps its status: the turn may not have ended yet (turnNotReady).
-    throw statusError(await apiError(res), res.status);
-  }
-
-  // GET /api/v0/workspaces/<id>/outcome?event=<id>: how one action stands,
-  // the action whose 202 named the event. Waiting reads queued or running.
-  async getWorkspaceOutcome(workspace: string, event: string): Promise<WorkspaceOutcome> {
-    const q = new URLSearchParams({ event });
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/outcome?${q}`, { headers: this.headers() });
-    if (!res.ok) throw new Error(await apiError(res));
-    return readOutcome(await res.json());
-  }
-
-  // POST /api/v0/workspaces/<id>/discard: drops the workspace's unapplied
-  // changes. 202 queued with the event to follow; the outcome names the turns
-  // whose file changes went (dropped_turns). 409 when another action is in
-  // flight. The conversation stays.
-  async discardWorkspace(workspace: string): Promise<DiscardState> {
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/discard`, {
-      method: 'POST',
-      headers: this.headers(),
-    });
-    if (res.ok) return res.json().catch(() => ({}));
-    throw new Error(await apiError(res));
-  }
-
-  // POST /api/v0/workspaces/<id>/update: merges the person's folder as it is
-  // now into the copy. 202 queued with the event to follow; the outcome says
-  // updated, conflict (the files changed on both sides; nothing changed),
-  // merged, or failed. 409 when another action is in flight.
-  // mode merge leaves both sides in conflicting files for the agent (merged).
-  async updateWorkspace(workspace: string, mode?: 'merge'): Promise<UpdateState> {
-    const res = await this.request(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/update`, {
-      method: 'POST',
-      ...(mode
-        ? { headers: { ...this.headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) }
-        : { headers: this.headers() }),
-    });
-    if (res.ok) return res.json().catch(() => ({}));
-    throw new Error(await apiError(res));
   }
 
   // GET /api/v0/folders: the folders the runners own, by reference.

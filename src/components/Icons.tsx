@@ -18,7 +18,6 @@ import {
   Copy,
   Cpu,
   ExternalLink,
-  FileDiff,
   Folder,
   Info,
   LayoutGrid,
@@ -113,8 +112,6 @@ export const LockIcon: React.FC = () => <Lock size={14} strokeWidth={1.8} aria-h
 // OldIcon marks a session with no activity for a long time (data/oldSession.ts).
 export const OldIcon: React.FC = () => <Clock size={13} strokeWidth={1.8} aria-hidden="true" />;
 
-// UnappliedIcon marks a workspace with changes not applied to the folder yet.
-export const UnappliedIcon: React.FC = () => <FileDiff size={13} strokeWidth={1.8} aria-hidden="true" />;
 
 // MapIcon opens the map: the whole tree of asks, on its own page.
 export const MapIcon: React.FC = () => <Network size={14} strokeWidth={1.8} aria-hidden="true" />;
