@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FolderInfo, folderName, foldersToOffer, lastMachine, RECENT_KEEP } from '../data/folders';
 import { machineName } from '../data/machines';
+import { needsDirect } from '../data/agentMode';
 import { Harness, RunnerInfo, SavedAgent, SessionSetup } from '../types';
 import { agentLine, agentTip } from './AgentsDialog';
 import { Button, Combo, ComboChoice, FieldLabel, Select } from './Controls';
@@ -8,7 +9,7 @@ import { Dialog, DialogActions, DialogBody } from './Dialog';
 import { FolderListing } from '../data/folderBrowse';
 import { FolderBrowser } from './FolderBrowser';
 import { Loading, Notice, WithCode } from './Notice';
-import { LOADING, SESSION } from '../words';
+import { LOADING, NEEDS_DIRECT, SESSION } from '../words';
 
 interface NewSessionDialogProps {
   // The saved agents (GET /api/v0/agents).
@@ -55,10 +56,11 @@ interface NewSessionDialogProps {
 }
 
 // The agent a new session starts on: the one asked for, else the first that can
-// start here. With no harness list, every agent can.
+// start here, on a folder. With no harness list, every harness can.
 const canRun = (a: SavedAgent, hs?: Harness[] | null) => !hs || hs.some((h) => h.name === a.harness && h.found);
+const canStart = (a: SavedAgent, hs?: Harness[] | null) => canRun(a, hs) && !needsDirect(a);
 const usualAgent = (list: SavedAgent[], hs: Harness[] | null | undefined, asked: string) =>
-  list.some((a) => a.id === asked && canRun(a, hs)) ? asked : (list.find((a) => canRun(a, hs))?.id ?? '');
+  list.some((a) => a.id === asked && canStart(a, hs)) ? asked : (list.find((a) => canStart(a, hs))?.id ?? '');
 
 // A path as the service takes one; any other text is a name.
 const isPath = (text: string) => /^\s*(\/|~\s*$|~\/)/.test(text);
@@ -270,16 +272,22 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
             title="Who does the work in this session."
             value={agent}
             disabled={!agents}
-            placeholder={agents ? 'No agents' : ''}
+            placeholder={!agents ? '' : agents.length > 0 ? 'No agent can start here' : 'No agents'}
             options={(agents ?? []).map((a) => ({
               value: a.id,
               label: a.name,
               hint: found(a) ? undefined : 'not installed',
-              disabled: !found(a),
+              detail: needsDirect(a) ? NEEDS_DIRECT : undefined,
+              disabled: !found(a) || needsDirect(a),
             }))}
             onChange={setAgent}
           />
           {chosen && <span className="nd-note" title={agentTip(chosen, harnesses, agentLine(chosen, harnesses))}>{agentLine(chosen, harnesses)}</span>}
+          {agents?.some(needsDirect) && !agent && (
+            <Notice kind="warn" className="nd-needs-direct">
+              To start on a folder, switch an agent to Direct in the agents list.
+            </Notice>
+          )}
           {agents && agents.length === 0 && (
             <span className="nd-note">
               No agents yet.{' '}

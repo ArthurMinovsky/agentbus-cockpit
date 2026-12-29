@@ -12,7 +12,7 @@ import { folderLabel, sessionFolderRef, useFolders } from '../data/folders';
 import { LiveLine } from './LiveLine';
 import { doingLook, kindOf, nodeTitle, sessionTitle, SHELL_HARNESS, toneOf, TreeNode, turnsBelow } from '../data/tree';
 import { sessionAgent } from '../data/sessionAgent';
-import { MODE_WORD, modeRefused } from '../data/agentMode';
+import { MODE_WORD, modeRefused, needsDirect } from '../data/agentMode';
 import { bangLine, commandEnded, turnCommand } from '../data/commands';
 import { TitleEdit } from './TitleEdit';
 import { ArrowDownIcon, COPY_TIP, CopyButton, PencilIcon, SessionStatus } from './Icons';
@@ -66,8 +66,8 @@ interface ConvoColumnProps {
   // message's idempotency_key, which its turn carries. A message sent while
   // a turn runs is queued behind it: the answer says queued.
   onSend?: (prompt: string, agent: string | undefined, key: string) => Promise<Started | undefined | void>;
-  // Opens a saved agent's dialog: the link on a send its mode refused.
-  onOpenAgent?: (agent: SavedAgent) => void;
+  // Asks to switch the agent to Direct: the link on a send its Copy mode refused.
+  onToDirect?: (agent: SavedAgent) => void;
   // The service steers (data/steer.ts): a message to the agent of the running
   // turn goes to that turn as a note, so Send says Send, not Queue.
   steers?: boolean;
@@ -1011,7 +1011,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   open,
   agentRemoved,
   onSend,
-  onOpenAgent,
+  onToDirect,
   steers,
   getMessage,
   feed,
@@ -1791,9 +1791,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           <Notice kind="error" inline>
             {p.error}
           </Notice>
-          {p.modeAgent && onOpenAgent && agents?.some((a) => a.id === p.modeAgent) && (
-            <Button kind="link" className="pend-agent" onClick={() => onOpenAgent(agents.find((a) => a.id === p.modeAgent)!)}>
-              Open {agentNameOf(p.modeAgent, agents)}
+          {p.modeAgent && onToDirect && agents?.some((a) => a.id === p.modeAgent && needsDirect(a)) && (
+            <Button kind="link" className="pend-agent" onClick={() => onToDirect(agents.find((a) => a.id === p.modeAgent)!)}>
+              Switch {agentNameOf(p.modeAgent, agents)} to Direct
             </Button>
           )}
           <Button kind="link" className="pend-back" onClick={() => takeBack(p)}>

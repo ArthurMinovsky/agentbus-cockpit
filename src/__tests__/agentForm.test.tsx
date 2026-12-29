@@ -141,13 +141,13 @@ describe('the help', () => {
     for (const name of ['name', 'model', 'description']) expect((field(name) as HTMLInputElement).placeholder, name).toBeTruthy();
   });
 
-  it('is said once: no text twice, none in sight, and no line or icon', async () => {
+  it('is said once: no text twice, none in sight, and no line or icon but the one on where it works', async () => {
     await form();
     await choose(document, 'from', 'package:reviewer');
     const said = [...document.querySelectorAll('.agent-form [title]')].map((x) => title(x)!);
     expect(new Set(said).size).toBe(said.length);
     for (const t of said) expect(document.querySelector('.agent-form')!.textContent).not.toContain(t);
-    expect(q('.act-info, .ad-set .nd-note, .ad-set .form-warn, .ad-set .form-error')).toBeNull();
+    expect([...document.querySelectorAll('.act-info, .ad-set .nd-note, .ad-set .form-warn, .ad-set .form-error')].map((x) => x.classList.contains('ad-mode'))).toEqual([true]);
   });
 
   it('is all in the description of its control, for a screen reader', async () => {
@@ -172,14 +172,14 @@ describe('the help', () => {
 
 describe('Setup', () => {
   it.each([undefined, { id: 'a_1', name: 'Rex', harness: 'claude', access: 'subscription', mode: 'direct' } as SavedAgent])(
-    'holds the box and the home, in that order, between Description and the key: %#',
+    'holds where it works, the box and the home, in that order, between Description and the key: %#',
     async (edit) => {
       await form(edit && { edit: { ...edit, key_id: ROOT.id } });
       const setup = q('[role="group"][aria-label="Setup"]')!;
       expect(setup.previousElementSibling!.querySelector('[name="description"]')).not.toBeNull();
       expect(setup.nextElementSibling!.classList).toContain('agent-key');
       expect([...setup.children].map((x) => x.querySelector('[role="radiogroup"], [role="switch"], .ad-fixed')?.textContent ?? x.textContent)).toEqual([
-        'Setup', 'Runs in a box', edit ? 'Mine' : "MineThe agent's own",
+        'Setup', 'It works in the folder itself, so its edits land there at once.', 'Runs in a box', edit ? 'Mine' : "MineThe agent's own",
       ]);
     },
   );
