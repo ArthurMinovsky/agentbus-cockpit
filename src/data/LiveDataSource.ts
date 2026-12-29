@@ -49,7 +49,6 @@ import { extractCleanPrompt, turnDetail, turnOrigin } from './turns';
 import { stateWordOf, turnOver, turnState, withTurnState } from './turnState';
 import { AuthSession, createAuthSession, isUnauthorized, stopIfEnded } from './connection';
 import { apiError, statusError } from './apiError';
-import { COPY_KINDS } from './copyPast';
 
 export interface LiveDataSourceConfig {
   baseUrl?: string; // defaults to http://127.0.0.1:8787
@@ -946,10 +945,6 @@ export class LiveDataSource implements DataSource {
   // paged by next_after until it is null.
   async getCommands(sessionId: string): Promise<ShellRun[]> {
     return (await this.eventsOfKinds(sessionId, COMMAND_KINDS)).map(shellRun).filter((r): r is ShellRun => !!r);
-  }
-
-  async getCopyPast(sessionId: string): Promise<CockpitEvent[]> {
-    return this.eventsOfKinds(sessionId, COPY_KINDS);
   }
 
   // Every event of the session of these kinds, oldest first.

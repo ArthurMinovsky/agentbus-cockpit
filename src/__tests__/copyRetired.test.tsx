@@ -60,18 +60,17 @@ describe('a 410 for a new copy', () => {
     expect(c.querySelector('.nd-foot .form-error')!.textContent).toBe(WORKSPACE);
   });
 
-  it('a first message shows it whole on the message, which can be edited, with the switch', async () => {
+  it('a first message shows it whole on the message, which can be edited', async () => {
     const src = refuses(AGENT);
     const onSend = (prompt: string, _agent: string | undefined, key: string) => src.startSession({ agent: 'a_c', folder: '/w', prompt, idempotency_key: key });
     const { container: c } = await render(
-      <ConvoColumn session={session([])} resumable selectedTurn={null} onSelectTurn={() => {}} agents={[BUILDER]} onSend={onSend} onToDirect={vi.fn()} />,
+      <ConvoColumn session={session([])} resumable selectedTurn={null} onSelectTurn={() => {}} agents={[BUILDER]} onSend={onSend} />,
     );
     await type(c.querySelector<HTMLTextAreaElement>('#input')!, 'build it');
     await submit(c.querySelector('#c-reply form')!);
     const failed = c.querySelector('.tb.pending.failed')!;
     expect(failed.querySelector('.form-error')!.textContent).toBe(AGENT);
     expect(failed.querySelector('.pend-back')).not.toBeNull();
-    expect(failed.querySelector('.pend-agent')!.textContent).toBe('Switch Builder to Direct');
   });
 });
 

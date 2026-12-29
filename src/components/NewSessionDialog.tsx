@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FolderInfo, folderName, foldersToOffer, lastMachine, RECENT_KEEP } from '../data/folders';
 import { machineName } from '../data/machines';
-import { needsDirect } from '../data/agentMode';
 import { Harness, RunnerInfo, SavedAgent, SessionSetup } from '../types';
 import { agentLine, agentTip } from './AgentsDialog';
 import { Button, Combo, ComboChoice, FieldLabel, Select } from './Controls';
@@ -9,7 +8,7 @@ import { Dialog, DialogActions, DialogBody } from './Dialog';
 import { FolderListing } from '../data/folderBrowse';
 import { FolderBrowser } from './FolderBrowser';
 import { Loading, Notice, WithCode } from './Notice';
-import { LOADING, NEEDS_DIRECT, SESSION } from '../words';
+import { LOADING, SESSION } from '../words';
 
 interface NewSessionDialogProps {
   // The saved agents (GET /api/v0/agents).
@@ -56,9 +55,8 @@ interface NewSessionDialogProps {
 }
 
 // The agent a new session starts on: the one asked for, else the first that can
-// start here, on a folder. With no harness list, every harness can.
-const canRun = (a: SavedAgent, hs?: Harness[] | null) => !hs || hs.some((h) => h.name === a.harness && h.found);
-const canStart = (a: SavedAgent, hs?: Harness[] | null) => canRun(a, hs) && !needsDirect(a);
+// start here. With no harness list, every harness can.
+const canStart = (a: SavedAgent, hs?: Harness[] | null) => !hs || hs.some((h) => h.name === a.harness && h.found);
 const usualAgent = (list: SavedAgent[], hs: Harness[] | null | undefined, asked: string) =>
   list.some((a) => a.id === asked && canStart(a, hs)) ? asked : (list.find((a) => canStart(a, hs))?.id ?? '');
 
@@ -191,7 +189,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
 
   // An agent whose harness the service does not find cannot start here. With
   // no harness list, every agent can be picked; the service says why not.
-  const found = (a: SavedAgent) => canRun(a, harnesses);
+  const found = (a: SavedAgent) => canStart(a, harnesses);
 
   useEffect(() => {
     let active = true;
@@ -277,17 +275,11 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
               value: a.id,
               label: a.name,
               hint: found(a) ? undefined : 'not installed',
-              detail: needsDirect(a) ? NEEDS_DIRECT : undefined,
-              disabled: !found(a) || needsDirect(a),
+              disabled: !found(a),
             }))}
             onChange={setAgent}
           />
           {chosen && <span className="nd-note" title={agentTip(chosen, harnesses, agentLine(chosen, harnesses))}>{agentLine(chosen, harnesses)}</span>}
-          {agents?.some(needsDirect) && !agent && (
-            <Notice kind="warn" className="nd-needs-direct">
-              To start on a folder, switch an agent to Direct in the agents list.
-            </Notice>
-          )}
           {agents && agents.length === 0 && (
             <span className="nd-note">
               No agents yet.{' '}

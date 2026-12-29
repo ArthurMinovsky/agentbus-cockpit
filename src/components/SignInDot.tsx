@@ -143,10 +143,9 @@ export function signInOf(
 
 // AgentStatus is that mark. onOpen goes to where a sign-in is put right:
 // Machines for a plan, Models for a key.
-// needs is one more thing it needs, which the list it is in knows.
-export const AgentStatus: React.FC<{ agent: SavedAgent; signIn: SignIn | undefined; needs?: string; onOpen?: () => void }> = ({ agent, signIn, needs, onOpen }) => {
+export const AgentStatus: React.FC<{ agent: SavedAgent; signIn: SignIn | undefined; onOpen?: () => void }> = ({ agent, signIn, onOpen }) => {
   const sign = signIn && !signIn.ok ? signIn.title : undefined;
   const need = agent.ready === false ? agent.why || 'Not ready' : undefined;
-  if (!sign && !need && !needs) return null;
-  return <Status state="needs" reason={[sign, need, needs].filter(Boolean).join('. ')} onOpen={sign ? onOpen : undefined} />;
+  if (!sign && !need) return null;
+  return <Status state="needs" reason={[sign, need].filter(Boolean).join('. ')} onOpen={sign ? onOpen : undefined} />;
 };

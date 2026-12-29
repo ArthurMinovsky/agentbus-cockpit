@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { AgentFields, RunnerInfo, SavedAgent, SecretStatus, SubscriptionList } from '../types';
+import { RunnerInfo, SavedAgent, SecretStatus, SubscriptionList } from '../types';
 import { ColumnFoot, type FootProps } from './ColumnFoot';
 import { PlanUsage, planLine, usageOf } from './PlanUsage';
 import { AgentStatus, signInOf } from './SignInDot';
-import { Button, FoldButton, NewButton } from './Controls';
+import { FoldButton, NewButton } from './Controls';
 import { ConfirmDialog } from './Dialog';
 import { EndKeyDialog } from './KeyEnds';
 import { CopyButton } from './Icons';
@@ -15,9 +15,9 @@ import { Row, RowAction, Rows } from './Row';
 import { agentHome, HOME_WORD } from '../data/agentHome';
 import type { ApiKeysApi } from '../data/apiKeys';
 import type { ListFeed } from '../data/listEvents';
-import { AGENT_MODE_WORD, agentMode, BOX_WORD, directFields, needsDirect } from '../data/agentMode';
+import { AGENT_MODE_WORD, agentMode, BOX_WORD } from '../data/agentMode';
 import { formatWhen } from '../utils/format';
-import { AGENT_HELP, harnessName, NEEDS_DIRECT, NO_BOX, TO_DIRECT } from '../words';
+import { AGENT_HELP, harnessName } from '../words';
 
 // The agents, in one list: the Agents column of the cockpit, and the Agents
 // page (/agents), with a column for each value. Both have the same rows, "+ New",
@@ -34,8 +34,6 @@ interface AgentsListProps {
   // API's words when it is refused.
   onEditAgent?: (agent: SavedAgent) => void;
   onRemoveAgent?: (agentId: string) => Promise<void>;
-  // Asks to switch an agent saved in Copy mode to Direct (ToDirectDialog).
-  onToDirect?: (agent: SavedAgent) => void;
   // What ends with a key: an agent's ends with it.
   keyMade?: ApiKeysApi['made'];
   // Says when that changed.
@@ -60,7 +58,6 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
   onSelectAgent,
   onEditAgent,
   onRemoveAgent,
-  onToDirect,
   keyMade,
   feed,
   subscriptions,
@@ -91,7 +88,7 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
                 data-agent={a.id}
                 icon={<span className={`mark ${a.harness}`}>{agentMark(a)}</span>}
                 name={a.name}
-                status={<AgentStatus agent={a} signIn={signInOf(a, secrets, machines)} needs={needsDirect(a) ? NEEDS_DIRECT : undefined} onOpen={onOpenSignIn && (() => onOpenSignIn(a))} />}
+                status={<AgentStatus agent={a} signIn={signInOf(a, secrets, machines)} onOpen={onOpenSignIn && (() => onOpenSignIn(a))} />}
                 line={wide ? roleLine(a) : <span title={roleLine(a) || undefined}>{savedLine(a)}</span>}
                 data={wide ? [modeCell(a), accessWord(a), a.model || undefined, plan] : plan ? [plan] : []}
                 on={selectedAgentId === a.id}
@@ -104,9 +101,7 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
                     </>
                   )
                 }
-              >
-                {needsDirect(a) && onToDirect && <ToDirect agent={a} onClick={onToDirect} />}
-              </Row>
+              />
             );
           })}
         </Rows>
@@ -115,40 +110,6 @@ const AgentsList: React.FC<AgentsListProps & { wide?: boolean }> = ({
     </>
   );
 };
-
-// Asks for the switch, under an agent's row and in its detail.
-const ToDirect: React.FC<{ agent: SavedAgent; onClick: (agent: SavedAgent) => void }> = ({ agent, onClick }) => (
-  <div>
-    <Button kind="link" className="to-direct" title={NEEDS_DIRECT} aria-label={`Switch ${agent.name} to Direct`} onClick={() => onClick(agent)}>
-      {TO_DIRECT}
-    </Button>
-  </div>
-);
-
-// The switch from Copy to Direct, asked first: from then on its edits land in the
-// folder at once, and it does not go back.
-export const ToDirectDialog: React.FC<{
-  agent: SavedAgent;
-  updateAgent: (id: string, f: AgentFields) => Promise<SavedAgent>;
-  onDone: (saved: SavedAgent) => void;
-  onClose: () => void;
-}> = ({ agent: a, updateAgent, onDone, onClose }) => (
-  <ConfirmDialog
-    className="to-direct-ask"
-    title={`Switch ${a.name} to Direct?`}
-    line={
-      <>
-        <p>A Direct agent works in the folder itself. Its edits land there at once, with nothing to review or apply first.</p>
-        <p>Its key keeps its lines. It cannot go back to Copy.</p>
-      </>
-    }
-    warn={a.box === 'none' ? NO_BOX : undefined}
-    action={TO_DIRECT}
-    busyAction="Switching…"
-    onConfirm={async () => onDone(await updateAgent(a.id, directFields(a)))}
-    onClose={onClose}
-  />
-);
 
 // Its key ends with it, so it says all that ends with that. An agent with no key
 // of its own is from a service without them.
@@ -179,11 +140,10 @@ const RemoveAgentDialog: React.FC<{ agent: SavedAgent; onRemove: (id: string) =>
 };
 
 // AgentPane is an agent's detail in the right pane of the Agents page.
-const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void; unconfirmed?: boolean } & Pick<AgentsListProps, 'subscriptions' | 'secrets' | 'machines' | 'onOpenSignIn' | 'onToDirect'>> = ({
+const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void; unconfirmed?: boolean } & Pick<AgentsListProps, 'subscriptions' | 'secrets' | 'machines' | 'onOpenSignIn'>> = ({
   agent: a,
   onClose,
   unconfirmed,
-  onToDirect,
   subscriptions,
   secrets,
   machines,
@@ -197,12 +157,6 @@ const AgentPane: React.FC<{ agent: SavedAgent; onClose: () => void; unconfirmed?
       status={<AgentStatus agent={a} signIn={signInOf(a, secrets, machines)} onOpen={onOpenSignIn && (() => onOpenSignIn(a))} />}
       onClose={onClose}
     >
-      {needsDirect(a) && (
-        <Notice kind="warn" className="needs-direct">
-          {NEEDS_DIRECT}
-          {onToDirect && <ToDirect agent={a} onClick={onToDirect} />}
-        </Notice>
-      )}
       <Facts
         of={[
           ['Tool', harnessName(a.harness)],

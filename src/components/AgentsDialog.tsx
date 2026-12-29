@@ -4,7 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { Button, Combo, ComboChoice, FieldLabel, Option, Seg, Select, Switch } from "./Controls";
 import { Dialog, DialogActions, DialogBody } from "./Dialog";
 import { KeyLinks, Loading, Notice, WithCode } from "./Notice";
-import { accessHelp, accessLabel, AGENT_HELP, harnessName, IN_FOLDER, KEPT, NEEDS_DIRECT, NO_BOX, PRODUCT } from "../words";
+import { accessHelp, accessLabel, AGENT_HELP, harnessName, IN_FOLDER, KEPT, NO_BOX, PRODUCT } from "../words";
 import { agentMode, BOX_WORD, DEFAULT_AGENT_MODE } from "../data/agentMode";
 import { agentHome, DEFAULT_AGENT_HOME, HOME_WORD } from "../data/agentHome";
 import { AccessOption, AgentBox, AgentFields, AgentHome, Harness, ModelList, modeOf, RunnerInfo, SavedAgent, SecretStatus } from "../types";
@@ -24,9 +24,7 @@ import { readRoleFile } from "../data/roleFile";
 // offers) with what is wrong with it, Model, Description, Setup and what its key
 // may. Setup holds whether it runs in a box and its home (data/agentHome.ts; set on
 // create, a fact on edit). Its mode (data/agentMode.ts) is no choice, so one line
-// says where it works: a new agent is Direct, but for a package that names Copy,
-// which the service refuses. A saved one keeps its own; the switch from Copy is
-// asked apart (AgentsColumn). Only what works
+// says where a Direct one works. A saved agent keeps its own. Only what works
 // is offered: a harness or an access the service marks not available is left out. Its
 // help follows the one rule of PRINCIPLES (words.ts AGENT_HELP). The agents themselves
 // are listed in the left column
@@ -885,13 +883,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                 </div>
                 <div className="nd-field ad-setup" role="group" aria-label="Setup">
                   <FieldLabel name="Setup" />
-                  {mode === "copy" ? (
-                    <Notice kind="warn" className="ad-mode">
-                      {editing ? `${NEEDS_DIRECT} The switch is in the agents list.` : `This package asks for Copy mode, which is retired. ${PRODUCT} refuses to make its agent.`}
-                    </Notice>
-                  ) : (
-                    mode && <span className="nd-note ad-mode">{IN_FOLDER}</span>
-                  )}
+                  {mode === "direct" && <span className="nd-note ad-mode">{IN_FOLDER}</span>}
                   {/* In a copy the box always stays, so there is only an ask to take back. The
                       agent's own ask keeps the control in place once it is taken back. */}
                   {(mode !== "copy" || form.box || edit?.box) &&

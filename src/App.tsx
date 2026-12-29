@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { noteAttention } from './utils/tabAttention';
 import { composing } from './utils/composing';
 import rawSessionsJsonl from '../testdata/sessions-v0.jsonl?raw';
-import { AgentsColumn, AgentsPage, ToDirectDialog } from './components/AgentsColumn';
+import { AgentsColumn, AgentsPage } from './components/AgentsColumn';
 import type { FootProps } from './components/ColumnFoot';
 import { agentNameOf, ConvoColumn, messageKey, Pending, PendingUpdate, QueuedRow } from './components/ConvoColumn';
 import { AgentDraft, AgentSaved, AgentsDialog, agentTip, saysMore } from './components/AgentsDialog';
@@ -38,7 +38,6 @@ import { RightPanel, usePanelTabs } from './components/RightPanel';
 import { recordFileName, saveRecord } from './data/exportRecord';
 import { SessionsColumn } from './components/SessionsColumn';
 import { ARCHIVE_KINDS, ARCHIVED, ArchiveSaid, eventSaid, saidAfter, useArchive, withSaid } from './data/lifecycle';
-import { useCopyPast } from './data/copyPast';
 import { FolderInfo, folderPaths, FoldersContext, rememberMachine } from './data/folders';
 import { ReplayDataSource } from './data/ReplayDataSource';
 import { applyList, countedIn, isNewerList, ListCursor, StreamedCost, streamedCost } from './data/sessionList';
@@ -80,7 +79,6 @@ import {
   TurnDetail,
   VersionInfo,
   TurnText,
-  placeOf,
 } from './types';
 
 // Whether page is a page of its own that the source has the routes for:
@@ -526,8 +524,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   useEffect(() => {
     if (page === 'keys') setSavedAgent(null);
   }, [page]);
-  // The agent saved in Copy mode whose switch to Direct is being asked.
-  const [switching, setSwitching] = useState<SavedAgent | null>(null);
   // Moves when the saved agents changed, by anyone: they are read again.
   const [agentsChanges, setAgentsChanges] = useState(0);
   // The saved agents: the rows of the Agents column, the picker beside Send
@@ -1296,7 +1292,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const loadPackages = useCallback(() => dataSource.listAgentPackages!(), [dataSource]);
   const readPackage = useCallback((name: string) => dataSource.getAgentPackage!(name), [dataSource]);
   const canKeepAgents = !!(dataSource.listAgents && dataSource.getHarnesses && dataSource.createAgent);
-  const toDirect = canKeepAgents && dataSource.updateAgent ? setSwitching : undefined;
   const noAgentYet = canStart && canKeepAgents && savedAgents?.length === 0;
   
   const loadRunners = useMemo(
@@ -2020,10 +2015,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const selectedArchived = !!selectedRow && !!withSaid([selectedRow], settledSaid)[0].archived;
   const archive = useArchive(dataSource, removes && selectedArchived ? selectedSessionId : null, shownId === selectedSessionId ? null : shownId, `${archiveRev}/${reloadKey}`);
   const archiveRead = archive(selectedSessionId);
-  // What was done with the copy of an old Copy session.
-  const selectedCopy = !!selectedRow && placeOf(selectedRow) === 'copy' && !!dataSource.getCopyPast;
-  const copyPast = useCopyPast(dataSource, selectedCopy ? selectedSessionId : null, shownId === selectedSessionId ? null : shownId, reloadKey);
-  const pastRead = copyPast(selectedSessionId);
   // Whether all that draws the picked session whole is read: what the page
   // reads once, for the first one drawn (the agents and their sign-in, the
   // queue, what the service can do), and what is the session's own. A read
@@ -2039,7 +2030,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const ownRead =
     queuedTold &&
     !commands?.reading(selectedSessionId ?? '') &&
-    (!selectedCopy || pastRead.lines !== undefined || pastRead.error !== undefined) &&
     (!selectedArchived || removes === false || !dataSource.getArchiveEvents || archiveRead.facts !== undefined || archiveRead.error !== undefined) &&
     (!dataSource.getCommands || !mayHoldCommands || commandsBySession[selectedSessionId ?? ''] !== undefined);
   // One on screen already is only brought up to date, and one started from a
@@ -2190,7 +2180,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The page of its own on screen, if any. A source without the page's
   // routes shows the cockpit at that address instead.
   // A page of its own counts as a dialog: Esc leaves the cockpit under it as it is.
-  dialogOpenRef.current = newSession !== null || agentsDialog !== null || switching !== null || savedAgent !== null || pageShown;
+  dialogOpenRef.current = newSession !== null || agentsDialog !== null || savedAgent !== null || pageShown;
 
   // Esc first leaves a focused text box, then collapses an open row in the
   // turn panel, then closes the panel. The panel's Session and Turn links
@@ -2233,7 +2223,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     reading: !!dataSource.listAgents && !savedAgents && !agentsFailed,
     onAddAgent: canKeepAgents ? () => setAgentsDialog({}) : undefined,
     onEditAgent: canKeepAgents && dataSource.updateAgent ? (a: SavedAgent) => setAgentsDialog({ edit: a }) : undefined,
-    onToDirect: toDirect,
     onRemoveAgent: canKeepAgents && dataSource.removeAgent ? removeAgent : undefined,
     keyMade: keysApi?.made,
     feed,
@@ -2247,17 +2236,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // the cockpit, the map, the Agents page and the Packages page alike.
   const agentsDialogEl = savedAgent ? (
     <AgentSaved agent={savedAgent} onClose={() => setSavedAgent(null)} />
-  ) : switching ? (
-    <ToDirectDialog
-      agent={switching}
-      updateAgent={(id, f) => dataSource.updateAgent!(id, f)}
-      onDone={(a) => {
-        setSwitching(null);
-        noteSaved(a);
-        setAgentsKey((k) => k + 1);
-      }}
-      onClose={() => setSwitching(null)}
-    />
   ) : agentsDialog && canKeepAgents && (
     <AgentsDialog
       loadHarnesses={loadHarnesses}
@@ -2476,7 +2454,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           onDraftChange={onDraftChange}
           onTextBack={textBack}
           onSend={draft.leaving ? undefined : sendDraft}
-          onToDirect={toDirect}
           pending={pendingBySession[draftKey(draft.id)] ?? NO_PENDING}
           onCancelQueued={cancelQueued}
           onPending={(u: PendingUpdate) => setPendingBySession((m) => ({ ...m, [draftKey(draft.id)]: u(m[draftKey(draft.id)] ?? []) }))}
@@ -2502,7 +2479,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           archived={sessionView.archived}
           open={sessionView.open}
           onSend={sendMessage}
-          onToDirect={toDirect}
           steers={steers}
           getMessage={getMessage}
           feed={feed}
@@ -2550,8 +2526,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           onExport={exportSession}
           hidden={columns.narrow && columns.column !== 'convo'}
           commands={commandsBySession[sessionView.id]}
-          past={copyPast(sessionView.id)}
-          onNewSession={canStart ? () => setNewSession({ agent: savedAgents?.find((a) => a.id === own.id)?.id }) : undefined}
           onBack={() => columns.back('convo')}
         />
       ) : opening ? (

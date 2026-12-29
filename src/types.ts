@@ -230,8 +230,8 @@ export interface TurnList {
 }
 
 // Where a session's edits land, its workspace's mode, and nothing else. direct:
-// in the person's folder. copy: in a copy of it, for a session from before 0.7.7
-// only: Copy is retired, so it is to read and takes no more turns.
+// in the person's folder. copy: in a copy of it (retired in 0.7.7: the service
+// refuses its turns).
 export type WorkspaceMode = 'direct' | 'copy';
 
 // A session's mode. The recorded files name none, and are Direct. A mode with
@@ -1004,9 +1004,6 @@ export interface DataSource {
   // from before AgentBus 0.5, oldest first, each as a ShellRun in the state
   // that event says. Rejects with an Error in the API's own words.
   getCommands?(sessionId: string): Promise<ShellRun[]>;
-  // What was done with the copy of an old Copy session (data/copyPast.ts), oldest
-  // first, as the record's events say it. Rejects with the API's words.
-  getCopyPast?(sessionId: string): Promise<CockpitEvent[]>;
   // A source that can name sessions has this: a new title for one. Rejects
   // with an Error in the API's own words.
   renameSession?(sessionId: string, title: string): Promise<void>;

@@ -1,5 +1,5 @@
 // How a new session is opened. The person picks the agent and one folder, and the
-// session works in that folder itself. For a Direct agent the service finds the
+// session works in that folder itself. The service finds the
 // folder's workspace: POST /api/v0/sessions gets the agent and the folder, and no
 // workspace. It refuses that for an agent with no mode of its own, which works
 // wherever its workspace does. So for one of those the workspace is made first
@@ -29,9 +29,9 @@ export function opensOwnWorkspace(openapi: unknown): boolean {
 }
 
 // Whether a new session is made with no workspace named: the service picks
-// it for a Direct agent. Otherwise the workspace is made first.
+// it from the agent's mode. For an agent with none the workspace is made first.
 export function startsWithoutWorkspace(serviceOpens: boolean, agent: SavedAgent | undefined): boolean {
-  return serviceOpens && agentMode(agent) === 'direct';
+  return serviceOpens && !!agentMode(agent);
 }
 
 // The body of POST /api/v0/sessions on a service that picks the workspace:

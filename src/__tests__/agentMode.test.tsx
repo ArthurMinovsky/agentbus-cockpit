@@ -1,18 +1,16 @@
 // @vitest-environment jsdom
 // An agent's mode. The agent form does not ask for it: a new agent is sent with its
 // package's, else Direct, and an edit sends none. The form says where the agent
-// works. Copy is retired (0.7.7), so an agent saved in it is refused on a folder,
-// with 409 or 410, shown in the API's words with a link to the switch.
+// works. What the service refuses is shown in its words.
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentsDialog } from '../components/AgentsDialog';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { modeRefused } from '../data/agentMode';
 import { AgentCreate, AgentPackage } from '../data/packages';
 import { createEmptyUsage } from '../data/turns';
 import { AgentFields, Harness, SavedAgent, SessionDetail } from '../types';
-import { choose, click, flush, render, unmountAll } from './helpers';
+import { choose, flush, render, unmountAll } from './helpers';
 
 const HARNESSES: Harness[] = [
   { name: 'claude', label: 'Claude Code', found: true, runners: [], access: [{ kind: 'subscription', label: 'Claude subscription', models: ['opus'], any_model: true }] } as Harness,
@@ -109,18 +107,19 @@ describe('the form says where the agent works', () => {
     expect(said()).toBe(HERE);
   });
 
-  it('one saved in Copy mode: that it must be switched, and an edit does not switch it', async () => {
+  it('one that is not Direct: nothing, and a refusal of its package is the service’s own', async () => {
     await dialog({ edit: AGENT });
     await flush();
-    expect(said()).toBe('Saved in Copy mode, which is retired. To work on a folder, it must be switched to Direct. The switch is in the agents list.');
-  });
-
-  it('a package that asks for Copy: that it will be refused, before it is sent', async () => {
-    await dialog({ pkg: PACKAGE('copy') });
+    expect(said()).toBeUndefined();
+    unmountAll();
+    const words = 'Copy is retired, so no agent is made or changed to mode copy, and nothing was saved.';
+    await dialog({ pkg: PACKAGE('copy'), createAgent: async () => Promise.reject(Object.assign(new Error(words), { status: 400 })) });
     await flush();
     await choose(document, 'from', 'package:worker');
     await flush();
-    expect(said()).toBe('This package asks for Copy mode, which is retired. AgentBus refuses to make its agent.');
+    expect(document.querySelector('.ad-setup .notice, .ad-setup .form-warn')).toBeNull();
+    await submit();
+    expect(document.querySelector('.agent-form .form-error')?.textContent).toContain(words);
   });
 });
 
@@ -177,33 +176,12 @@ describe('a turn its agent’s mode refuses', () => {
     await flush();
   };
 
-  it('409 shows the API’s text where send errors show, with a link that asks for the switch to Direct', async () => {
-    const onToDirect = vi.fn();
-    const r = await render(
-      <ConvoColumn session={session} resumable selectedTurn={null} onSelectTurn={() => {}} agents={[AGENT]} onSend={refuse(409)} onToDirect={onToDirect} />
-    );
+  it.each([400, 409, 410])('%i shows the API’s text where send errors show, with Edit and Dismiss only', async (status) => {
+    const r = await render(<ConvoColumn session={session} resumable selectedTurn={null} onSelectTurn={() => {}} agents={[AGENT]} onSend={refuse(status)} />);
     await send(r);
     const foot = r.container.querySelector('.tb.pending.failed .tb-foot')!;
-    expect(foot.querySelector('.notice, [role="alert"], .inline')?.textContent ?? foot.textContent).toContain(REFUSAL);
-    const link = foot.querySelector<HTMLButtonElement>('.pend-agent')!;
-    expect(link.textContent).toBe('Switch Builder to Direct');
-    await click(link);
-    expect(onToDirect).toHaveBeenCalledWith(AGENT);
-    r.unmount();
-  });
-
-  it('another refusal, or a session with no more room than the agent, gets no link', async () => {
-    expect(modeRefused({ status: 400 }, 'direct', AGENT)).toBe(false);
-    expect(modeRefused({ status: 409 }, 'copy', AGENT)).toBe(false);
-    expect(modeRefused({ status: 409 }, 'direct', { ...AGENT, mode: 'direct' })).toBe(false);
-    expect(modeRefused({ status: 409 }, 'direct', AGENT)).toBe(true);
-    expect(modeRefused({ status: 410 }, 'direct', AGENT)).toBe(true);
-    const r = await render(
-      <ConvoColumn session={session} resumable selectedTurn={null} onSelectTurn={() => {}} agents={[AGENT]} onSend={refuse(400)} onToDirect={vi.fn()} />
-    );
-    await send(r);
-    expect(r.container.querySelector('.tb.pending.failed')!.textContent).toContain(REFUSAL);
-    expect(r.container.querySelector('.pend-agent')).toBeNull();
+    expect(foot.textContent).toContain(REFUSAL);
+    expect([...foot.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Edit', 'Dismiss']);
     r.unmount();
   });
 });

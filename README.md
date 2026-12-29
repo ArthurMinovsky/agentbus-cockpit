@@ -73,11 +73,7 @@ button for it, so people using the cockpit never land there.
   to make one, from a harness or a package. Or press **Add** in **Packages**, which has general
   agents and ones with a role.
 - **+ New beside Sessions** starts a session: pick the agent and a folder on one of your machines.
-- **An agent works in your folder itself.** Its edits land there at once. Copy is
-  retired (0.7.7): a session that worked in a copy of your folder is still there to read, and takes no
-  more turns. Its copy stays on its machine's disk.
-- **An agent saved in Copy mode must be switched before it can work on a folder.** The agents list
-  marks it. Press **Switch to Direct** there. It asks first, and the agent's key keeps its lines.
+- **An agent works in your folder itself.** Its edits land there at once.
 - **Sessions lists the sessions you started, newest first.** The map also shows the ones your agents
   opened.
 - **Each session has one agent.** While it works, a message reaches it at its next step. A long
@@ -115,8 +111,7 @@ key is sent once and never shown again. An agent on a subscription uses its harn
 the machine that runs it.
 
 An agent's **Setup** holds two choices. **Runs in a box** is on. It can be turned off, which takes the
-wall away. If the agent's key forbids that, its turns fail. In a copy the box always stays, so an agent
-still saved in Copy mode has no switch, unless it asks for no box.
+wall away. If the agent's key forbids that, its turns fail.
 **Home** says whose setup its turns use: yours, or the agent's own.
 
 The agent form is one flat list. **From** (a harness or a package) fills in the name. A missing model

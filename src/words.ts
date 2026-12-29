@@ -29,15 +29,8 @@ export const AGENT_HELP = {
   homeFixed: 'It is set when the agent is made and cannot change after.',
 } as const;
 
-// Where an agent works, now that Copy is retired.
+// Where a Direct agent works.
 export const IN_FOLDER = 'It works in the folder itself, so its edits land there at once.';
-export const NEEDS_DIRECT = 'Saved in Copy mode, which is retired. To work on a folder, it must be switched to Direct.';
-export const TO_DIRECT = 'Switch to Direct';
-// Why an old Copy session takes no message. It says nothing of the copy itself,
-// which may be on its machine or may be long removed.
-export const copySessionRetired = (session: string) =>
-  'This session worked in a copy of your folder. Copy is retired, so it takes no more turns. ' +
-  `To go on, start a new session and ask its agent to continue from session ${session}.`;
 // With its box off, an agent in the folder itself has none.
 export const NO_BOX = 'With no box, its commands can write outside your folder.';
 
