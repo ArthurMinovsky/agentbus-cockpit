@@ -163,6 +163,9 @@ interface ConvoColumnProps {
   // is one line in Waiting on, above the message box, gone when its work
   // ends. Its link opens it, and it shows its own asks the same way.
   waits?: TreeNode[];
+  // Opens the turn of another session on the tab with its error: the work a
+  // result card is about. false: that turn cannot be read, and nothing opened.
+  onOpenTurn?: OpenTurn;
   // Opens another session: the one asked work runs in, from its running line
   // and from the turn that delivered its result. Without it, no link shows.
   onOpenSession?: (sessionId: string) => void;
@@ -341,6 +344,36 @@ const OriginLine: React.FC<{ turn: Pick<Turn, 'origin' | 'retry'>; notice: Agent
   );
 };
 
+type OpenTurn = (session: string, turn: string) => Promise<boolean>;
+
+// The error on a result card: one line that opens the turn it is about, which
+// has it whole. With no turn to open, or one that cannot be read, the card shows
+// all it has of it.
+const CardError: React.FC<{ error: string; onOpen?: () => Promise<boolean> }> = ({ error, onOpen }) => {
+  const [unread, setUnread] = useState(false);
+  if (!onOpen || unread)
+    return (
+      <>
+        <div className="why whole">
+          <KeyLinks text={error} />
+        </div>
+        {unread && <div className="reply-more">Its turn cannot be read.</div>}
+      </>
+    );
+  return (
+    <Button
+      kind="link"
+      className="why err-line"
+      onClick={async (e) => {
+        e.stopPropagation();
+        if (!(await onOpen())) setUnread(true);
+      }}
+    >
+      {error}
+    </Button>
+  );
+};
+
 // A delivered answer as a reply card, never as the person's message: from
 // which agent, which ask it answers, the asked turn's state, the result, and a link to
 // the thread that answered. The card leaves out the prose AgentBus wraps the
@@ -355,15 +388,20 @@ const ReplyCard: React.FC<{
   replyTo?: string;
   ask?: string;
   session?: string;
+  // The turn of the work, when the record names it; else the result's text does.
+  turn?: string;
   cut?: boolean;
   onOpenSession?: (id: string) => void;
-}> = ({ agent, text, files, replyTo, ask, session, cut, onOpenSession }) => {
+  onOpenTurn?: OpenTurn;
+}> = ({ agent, text, files, replyTo, ask, session, turn, cut, onOpenSession, onOpenTurn }) => {
   const r = deliveredResult(text);
+  const [inSession, ofTurn] = session && turn ? [session, turn] : [r.session, r.turn];
   return (
     <ResultCard
       kind="Reply"
       state={r.state}
       error={r.error}
+      onOpenError={onOpenTurn && inSession && ofTurn ? () => onOpenTurn(inSession, ofTurn) : undefined}
       cut={cut}
       replyTo={replyTo}
       session={session}
@@ -394,7 +432,14 @@ const ReplyCard: React.FC<{
 // How a command handed to AgentBus ended: the same card, with its line, its
 // exit code, how long it ran and its output. Text that names none of these
 // shows as it is.
-const CommandCard: React.FC<{ text: string; session?: string; cut?: boolean; onOpenSession?: (id: string) => void }> = ({ text, session, cut, onOpenSession }) => {
+const CommandCard: React.FC<{ text: string; session?: string; turn?: string; cut?: boolean; onOpenSession?: (id: string) => void; onOpenTurn?: OpenTurn }> = ({
+  text,
+  session,
+  turn,
+  cut,
+  onOpenSession,
+  onOpenTurn,
+}) => {
   const r = commandResult(text);
   const facts = [
     // "exit" says only that the exit code tells why.
@@ -404,7 +449,16 @@ const CommandCard: React.FC<{ text: string; session?: string; cut?: boolean; onO
   ].filter(Boolean);
   const output = Object.values(r).some((v) => v !== undefined) ? r.output : text;
   return (
-    <ResultCard kind="Command" state={r.state} error={r.error} cut={cut} session={session} onOpenSession={onOpenSession} title={r.line ? <code>{r.line}</code> : 'result'}>
+    <ResultCard
+      kind="Command"
+      state={r.state}
+      error={r.error}
+      onOpenError={onOpenTurn && session && turn ? () => onOpenTurn(session, turn) : undefined}
+      cut={cut}
+      session={session}
+      onOpenSession={onOpenSession}
+      title={r.line ? <code>{r.line}</code> : 'result'}
+    >
       {facts.length > 0 && <div className="reply-more">{facts.join(' · ')}</div>}
       {output && <pre className="tscript sh-out">{output}</pre>}
       {r.note && <div className="reply-more">{r.note}</div>}
@@ -418,12 +472,13 @@ const ResultCard: React.FC<{
   title: React.ReactNode;
   state?: string;
   error?: string;
+  onOpenError?: () => Promise<boolean>;
   cut?: boolean;
   replyTo?: string;
   session?: string;
   onOpenSession?: (id: string) => void;
   children: React.ReactNode;
-}> = ({ kind, title, state, error, cut, replyTo, session, onOpenSession, children }) => {
+}> = ({ kind, title, state, error, onOpenError, cut, replyTo, session, onOpenSession, children }) => {
   // The result names the state ("completed", "failed (refused)"). An old one's own
   // word is shown as it is.
   const first = state?.split(/[\s(]/)[0] ?? '';
@@ -440,7 +495,7 @@ const ResultCard: React.FC<{
           </span>
         )}
       </div>
-      {error && <div className="why">{error}</div>}
+      {error && <CardError error={error} onOpen={onOpenError} />}
       {children}
       {/* Only a preview of the result is loaded yet: say so, as a cut
           prompt does, until the whole one arrives. */}
@@ -637,6 +692,7 @@ interface TurnBlockProps {
   onSelect: (turn: Turn) => void;
   onOpenError: (turn: Turn) => void;
   onOpenSession?: (sessionId: string) => void;
+  onOpenTurn?: OpenTurn;
   onStopAsked?: (turn: string) => Promise<'stopping' | 'not-running'>;
   // Given only to the running turn the person can stop: its Stop, at the
   // right end of its status line.
@@ -664,6 +720,7 @@ const TurnBlock = React.memo(function TurnBlock({
   onSelect,
   onOpenError,
   onOpenSession,
+  onOpenTurn,
   onStopAsked,
   onStopTurn,
   replyAsk,
@@ -731,7 +788,7 @@ const TurnBlock = React.memo(function TurnBlock({
   const noteBlock = (n: SteerNote, i: number) => (
     <div key={n.message ?? `note-${i}`} className="m-steer" data-message={n.message} data-kind={n.notice?.kind ?? (n.message ? undefined : 'note')}>
       {n.notice?.kind === 'result' ? (
-        <ReplyCard agent={noticeAgent(n.notice) ?? AGENTBUS} text={n.text} files={files} />
+        <ReplyCard agent={noticeAgent(n.notice) ?? AGENTBUS} text={n.text} files={files} onOpenTurn={onOpenTurn} />
       ) : n.notice?.kind === 'command result' ? (
         <CommandCard text={n.text} />
       ) : n.notice || !n.message ? (
@@ -830,7 +887,7 @@ const TurnBlock = React.memo(function TurnBlock({
           )}
         </div>
         {isCommandResult(turn, notice) ? (
-          <CommandCard text={notice?.body ?? turn.prompt} session={turn.origin!.session} cut={turn.promptTruncated} onOpenSession={onOpenSession} />
+          <CommandCard text={notice?.body ?? turn.prompt} session={turn.origin!.session} turn={turn.origin!.turn} cut={turn.promptTruncated} onOpenSession={onOpenSession} onOpenTurn={onOpenTurn} />
         ) : isReplyCard(turn) ? (
           <ReplyCard
             agent={resultAgent(turn.origin!.agent, notice, agents)}
@@ -839,8 +896,10 @@ const TurnBlock = React.memo(function TurnBlock({
             replyTo={turn.origin!.replyTo}
             ask={replyAsk}
             session={turn.origin!.session}
+            turn={turn.origin!.turn}
             cut={turn.promptTruncated}
             onOpenSession={onOpenSession}
+            onOpenTurn={onOpenTurn}
           />
         ) : (
           <>
@@ -996,6 +1055,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   replyFacts,
   waits,
   onOpenSession,
+  onOpenTurn,
   queuedTurn,
   keyed,
   pending: keptPending,
@@ -1033,7 +1093,8 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const [exporting, setExporting] = useState(false);
   // Events read so far while an export pages through the record.
   const [exported, setExported] = useState(0);
-  const [exportError, setExportError] = useState<string | null>(null);
+  // Why the last Export or Archive did not take.
+  const [actError, setActError] = useState<string | null>(null);
   // The running export's controller: Cancel aborts it, and so does leaving
   // the session or, on a narrow screen, its column, so a long read never keeps
   // going for a session not shown.
@@ -1043,19 +1104,18 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     if (hidden) exportAbort.current?.abort();
   }, [hidden]);
   const [archiving, setArchiving] = useState(false);
-  const [archiveError, setArchiveError] = useState<string | null>(null);
   // The confirm: open, with whether the key lists every session.
   const [askArchive, setAskArchive] = useState<{ every: boolean } | null>(null);
   // An archive asks once first; Unarchive is a direct toggle.
   const doArchive = async () => {
     if (!onArchiveSession || archiving) return;
     setArchiving(true);
-    setArchiveError(null);
+    setActError(null);
     try {
       if (archived) await onArchiveSession(session.id, false);
       else setAskArchive({ every: (await listsEvery?.()) ?? true });
     } catch (err) {
-      setArchiveError((err as Error).message);
+      setActError((err as Error).message);
     } finally {
       setArchiving(false);
     }
@@ -1066,12 +1126,12 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     exportAbort.current = ctl;
     setExporting(true);
     setExported(0);
-    setExportError(null);
+    setActError(null);
     try {
       await onExport(session.id, { signal: ctl.signal, onProgress: setExported });
     } catch (err) {
       // A cancel is the person's choice, not a failure: nothing to report.
-      if (!ctl.signal.aborted) setExportError(`Export failed: ${(err as Error).message}`);
+      if (!ctl.signal.aborted) setActError(`Export failed: ${(err as Error).message}`);
     } finally {
       if (exportAbort.current === ctl) exportAbort.current = null;
       setExporting(false);
@@ -1108,11 +1168,12 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // caller may pass new ones on each of its renders; these call the latest,
   // so a caller's render that leaves the turns as they were renders none of
   // them again. One the caller does not give stays absent.
-  const latest = useRef({ onSelectTurn, onOpenError, onOpenSession, onStopAsked });
-  latest.current = { onSelectTurn, onOpenError, onOpenSession, onStopAsked };
+  const latest = useRef({ onSelectTurn, onOpenError, onOpenSession, onOpenTurn, onStopAsked });
+  latest.current = { onSelectTurn, onOpenError, onOpenSession, onOpenTurn, onStopAsked };
   const selectTurn = useCallback((t: Turn) => latest.current.onSelectTurn(t), []);
   const openError = useCallback((t: Turn) => (latest.current.onOpenError ?? latest.current.onSelectTurn)(t), []);
   const openSessionOf = useCallback((id: string) => latest.current.onOpenSession?.(id), []);
+  const openTurnOf = useCallback<OpenTurn>((s, t) => latest.current.onOpenTurn?.(s, t) ?? Promise.resolve(false), []);
   const stopAsked = useCallback(
     (id: string) => (latest.current.onStopAsked ? latest.current.onStopAsked(id) : Promise.resolve('not-running' as const)),
     []
@@ -1900,10 +1961,15 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             )}
             {(onExport || onArchiveSession) && (
               <div className="c-acts">
-                {(exportError || archiveError) && (
-                  <span className="c-act-error" role="alert" title={exportError || archiveError || ''}>
-                    {exportError || archiveError}
-                  </span>
+                {actError && (
+                  <div className="c-act-note">
+                    <Notice kind="error" className="c-act-error" role="alert">
+                      {actError}
+                    </Notice>
+                    <Button kind="link" className="c-act-dismiss" onClick={() => setActError(null)}>
+                      Dismiss
+                    </Button>
+                  </div>
                 )}
                 {onExport && (
                   <Button
@@ -2005,6 +2071,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                   onSelect={selectTurn}
                   onOpenError={openError}
                   onOpenSession={onOpenSession ? openSessionOf : undefined}
+                  onOpenTurn={onOpenTurn ? openTurnOf : undefined}
                   onStopAsked={onStopAsked ? stopAsked : undefined}
                   onStopTurn={canStop && turn.id === stopTarget?.id ? stopLast : undefined}
                   replyAsk={facts?.ask}

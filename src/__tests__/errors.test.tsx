@@ -3,9 +3,11 @@
 // whole text one click away, never only in a hover.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { ConvoColumn } from '../components/ConvoColumn';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { DataSource, Turn } from '../types';
-import { click, ev, flushTurns, liveReplay, panelOpen, render, unmountAll, until } from './helpers';
+import { createEmptyUsage } from '../data/turns';
+import { DataSource, SessionDetail, Turn } from '../types';
+import { click, ev, flushTurns, liveReplay, panelOpen, render, shownSession, unmountAll, until } from './helpers';
 
 afterEach(() => {
   unmountAll();
@@ -82,6 +84,92 @@ describe('a failed turn', () => {
     expect(c.querySelector('#convo .tb-state')!.textContent).toBe('failed');
     expect(line(c)).toBeNull();
   });
+});
+
+describe('the result card of asked work that failed', () => {
+  const ASKED = 's_asked';
+  const WHY = 'the box could not be made on neon, '.repeat(12).trim();
+  // As the service writes a result: the error cut to one line of its own.
+  const RESULT = `[AgentBus notice: result, from agent Gone]\n\nAgent: Gone (id a_gone)\nTurn: W2, failed (refused)\nSession: ${ASKED}\nError: ${WHY.slice(0, 80)}…\n`;
+  const origin = { kind: 'result' as const, session: ASKED, turn: 'W2', agent: 'a_gone', replyTo: 'm_1' };
+  const asked = ['W1', 'W2', 'W3'].flatMap((turn) => [
+    ev({ session: ASKED, kind: 'turn.started', turn, text: `do ${turn}` }),
+    ev({ session: ASKED, kind: 'turn.completed', turn }),
+  ]);
+
+  // The cockpit on S, whose T1 was given the result. paged: W2 is not on the
+  // newest page of its session.
+  async function result(more: Partial<DataSource> = {}, paged = false) {
+    const live = liveReplay([
+      ...asked,
+      ev({ session: S, kind: 'turn.started', turn: 'T1', text: RESULT }),
+      ev({ session: S, kind: 'turn.completed', turn: 'T1' }),
+    ]);
+    const { getTurns } = live.source;
+    const whole = async (id: string) => {
+      const list = await getTurns(id);
+      return { ...list, turns: list.turns.map((t) => (t.id === 'T1' ? { ...t, prompt: RESULT, origin } : t.id === 'W2' ? { ...t, state: 'failed' as const, error: WHY } : t)) };
+    };
+    live.source.getTurns = async (id) => {
+      const list = await whole(id);
+      return paged && id === ASKED ? { ...list, turns: list.turns.slice(2), older: true } : list;
+    };
+    live.source.getOlderTurns = async (id) => ({ ...(await whole(id)), older: false });
+    Object.assign(live.source, more);
+    const { container: c } = await render(<App dataSource={live.source} />);
+    await until(() => !!c.querySelector('.reply-card'), 'the card');
+    await flushTurns();
+    return c;
+  }
+  const cardLine = (c: Element) => c.querySelector<HTMLButtonElement>('.reply-card button.why');
+
+  it.each([['on the newest page', false], ['on an older page', true]])('opens the turn it is about, with the whole error (%s)', async (_what, paged) => {
+    const c = await result({}, paged);
+    await click(cardLine(c));
+    await until(() => shownSession(c) === ASKED && !!c.querySelector('#right .turn-err'), 'the asked turn');
+    expect(panelOpen(c)).toBe(true);
+    expect(c.querySelector('#right .ph-n')!.textContent).toBe('Turn 2 of 3');
+    expect(c.querySelector('#right .turn-err .form-error')!.textContent!.trim()).toBe(WHY);
+  });
+
+  it.each<[string, Partial<DataSource>]>([
+    ['is not in the record', { getTurn: async () => null }],
+    ['may not be read', { getTurn: () => Promise.reject(new Error('your key may not')) }],
+  ])('stays where it is and shows all it has when that turn %s', async (_what, more) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const c = await result(more);
+    await click(cardLine(c));
+    await until(() => !cardLine(c), 'the answer');
+    expect(shownSession(c)).toBe(S);
+    const card = c.querySelector('.reply-card')!;
+    expect(card.querySelector('.why.whole')!.textContent).toBe(`${WHY.slice(0, 80)}…`);
+    expect(card.textContent).toContain('Its turn cannot be read.');
+  });
+
+  it('shows it whole at once where nothing can be opened', async () => {
+    const t = { id: 'T1', turnNumber: 1, sessionId: S, startedAt: '2026-12-29T07:00:00Z', prompt: RESULT, origin, state: 'completed', agent: 'claude', usage: createEmptyUsage() } as unknown as Turn;
+    const session = { id: S, title: 's', agent: 'claude', turns: 1, turnsList: [t], usage: createEmptyUsage() } as unknown as SessionDetail;
+    const { container: c } = await render(<ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} />);
+    expect(cardLine(c)).toBeNull();
+    expect(c.querySelector('.reply-card .why.whole')!.textContent).toBe(`${WHY.slice(0, 80)}…`);
+  });
+});
+
+it('a refused Export or Archive says why under the header, whole, until it is dismissed', async () => {
+  const no = (words: string) => async () => Promise.reject(new Error(words));
+  const session = { id: S, title: 's', agent: 'claude', turns: 0, turnsList: [], usage: createEmptyUsage() } as unknown as SessionDetail;
+  const { container: c } = await render(
+    <ConvoColumn session={session} selectedTurn={null} onSelectTurn={() => {}} archived onExport={no('no record')} onArchiveSession={no('your key may not archive')} />,
+  );
+  const said = () => [...c.querySelectorAll('#c-head [role="alert"]')].map((x) => x.textContent);
+  await click(c.querySelector('.c-export'));
+  expect(said()).toEqual(['Export failed: no record']);
+  // The newest one stands alone, and no hover repeats it.
+  await click(c.querySelector('.c-archive'));
+  expect(said()).toEqual(['your key may not archive']);
+  expect(c.querySelector('#c-head [title*="may not"]')).toBeNull();
+  await click(c.querySelector('.c-act-dismiss'));
+  expect(said()).toEqual([]);
 });
 
 it('the live source reads what the agent wrote', async () => {

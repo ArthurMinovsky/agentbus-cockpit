@@ -476,6 +476,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The one click in the chat that opens the panel: a turn.
   const clickTurn = (turn: Turn) => {
     selectTurnLevel(turn);
+    // The person chose a turn: none opens over it once it is read.
+    setAwaitedTurn((a) => (a?.open ? null : a));
     columns.forward('turn');
   };
   // A failed turn's error line: the turn, on the tab that shows the error whole.
@@ -1269,7 +1271,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The turn the cockpit just started (POST /api/v0/turns names it), selected
   // as soon as it is in the session on screen. A pick of another session or
   // agent drops it.
-  const [awaitedTurn, setAwaitedTurn] = useState<{ session: string; turn: string } | null>(null);
+  const [awaitedTurn, setAwaitedTurn] = useState<{ session: string; turn: string; open?: boolean } | null>(null);
   // Each start or send takes a number; a pick of another session or agent
   // takes one too. A reply counts only if no later start, send or pick came
   // after it, and, for a send, only while its session is still the one picked:
@@ -1298,6 +1300,21 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     }
     setAwaitedSession(null);
     chooseSession(id);
+  };
+  // Opens the turn a result card is about, on the tab that shows its error
+  // whole. The turn is read first: one that cannot be, or whose session is not
+  // held, answers false and the person stays where they are.
+  const openTurnOf = async (session: string, turn: string): Promise<boolean> => {
+    if (!allSessions?.some((s) => s.id === session)) return false;
+    const gen = nextSend();
+    const read = await dataSource.getTurn(session, turn).catch(() => null);
+    if (!read) return false;
+    // They went elsewhere meanwhile.
+    if (gen !== sendGenRef.current) return true;
+    openSession(session);
+    panelTabs.setTurnTab('result');
+    setAwaitedTurn({ session, turn, open: true });
+    return true;
   };
   useEffect(() => {
     if (awaitedSession === null) return;
@@ -2177,13 +2194,18 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       .finally(() => loadingTurnsRef.current.delete(key));
   }, [dataSource, selectedTurnId, shown]);
 
-  // Select the awaited turn once the session on screen lists it. Declared
+  // Select the awaited turn once the session on screen lists it. One to open
+  // may be on an older page: those are read until it is there. Declared
   // after the load effect, so this choice wins over the load's default.
   useEffect(() => {
     if (!awaitedTurn || !shown || shown.session.id !== awaitedTurn.session) return;
     const turn = shown.session.turnsList.find((t) => t.id === awaitedTurn.turn);
-    if (!turn) return;
-    selectTurnLevel(turn);
+    if (!turn) {
+      if (awaitedTurn.open && shown.older) loadOlderTurns(awaitedTurn.session);
+      return;
+    }
+    if (awaitedTurn.open) clickTurn(turn);
+    else selectTurnLevel(turn);
     setSelection(null);
     setAwaitedTurn(null);
   }, [shown, awaitedTurn]);
@@ -2531,6 +2553,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           waits={runningAsks(tree, sessionView.id)}
           onStopAsked={cancelQueued}
           onOpenSession={openSession}
+          onOpenTurn={openTurnOf}
           onRename={renameSession}
           onArchiveSession={archiveSession}
           goesWith={shownGoesWith}
