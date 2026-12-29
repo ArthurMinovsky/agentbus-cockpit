@@ -949,6 +949,10 @@ export interface DataSource {
   // from before AgentBus 0.5, oldest first, each as a ShellRun in the state
   // that event says. Rejects with an Error in the API's own words.
   getCommands?(sessionId: string): Promise<ShellRun[]>;
+  // The session's context.added events, oldest first: what its turns were given
+  // while they worked, read without each turn's other events. from: a stored
+  // seq, to read from it on; before: one to stop at. Absent: all of them.
+  getNotes?(sessionId: string, range?: { store?: string; from?: number; before?: number }): Promise<CockpitEvent[]>;
   // A source that can name sessions has this: a new title for one. Rejects
   // with an Error in the API's own words.
   renameSession?(sessionId: string, title: string): Promise<void>;

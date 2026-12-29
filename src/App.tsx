@@ -42,6 +42,7 @@ import { FolderInfo, folderPaths, FoldersContext, rememberMachine } from './data
 import { ReplayDataSource } from './data/ReplayDataSource';
 import { applyList, countedIn, isNewerList, ListCursor, StreamedCost, streamedCost } from './data/sessionList';
 import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveStatus';
+import { addNotes, SessionNotes } from './data/steer';
 import { keepRows, turnTotal } from './data/turnRows';
 import { goesWith, runningAsks, sessionTitle, startedByYou, workTree } from './data/tree';
 import { turnAtWork, turnOver } from './data/turnState';
@@ -97,6 +98,8 @@ function ownPageShown(page: string, d: DataSource): boolean {
 
 // No folders, the same array each time.
 const NO_FOLDERS: FolderInfo[] = [];
+// No notes, the same object each time.
+const NO_NOTES: SessionNotes = {};
 // No pending messages, the same array each time.
 const NO_PENDING: Pending[] = [];
 // The texts read when a session's turns are read: its newest turns, which the
@@ -614,7 +617,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     }
   }, [dataSource, queuedKeys, textRetry]);
   const queuedRows: QueuedRow[] | undefined = queueView
-    ? queuedOf(shownId).map((t) => ({ id: t.id, key: t.idempotency_key, agent: t.agent_id ?? t.agent, ahead: t.ahead, notBefore: t.not_before, waitWhy: t.wait_why, retry: t.origin?.kind === 'retry', prompt: queuedTexts[`${shownId}\n${t.id}`] ?? undefined, byOthers: !!t.origin, origin: turnOrigin(t.origin) }))
+    ? queuedOf(shownId).map((t) => ({ id: t.id, key: t.idempotency_key, agent: t.agent_id ?? t.agent, ahead: t.ahead, notBefore: t.not_before, waitWhy: t.wait_why, retry: t.origin?.kind === 'retry', prompt: queuedTexts[`${shownId}\n${t.id}`] ?? undefined, byOthers: !!t.origin, origin: turnOrigin(t.origin), message: t.message }))
     : undefined;
   const queuedTold = !dataSource.getTurnText || queuedOf(selectedSessionId).every((t) => queuedTexts[`${selectedSessionId}\n${t.id}`] !== undefined);
   const loading = allSessions === null;
@@ -641,6 +644,36 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   allSessionsRef.current = allSessions;
   const shownRef = useRef<Shown | null>(null);
   shownRef.current = shown;
+  // What each session's turns were given while they worked, by session: from
+  // the stream, and read with the turns. It outlives a turn's live events, so a
+  // message a turn took stays in it once the turn ends.
+  const [notes, setNotes] = useState<Record<string, SessionNotes>>({});
+  // The session whose notes were last read as it opened, or failed to be.
+  const [notesTold, setNotesTold] = useState<string | null>(null);
+  const holdNotes = useCallback((sessionId: string, events: CockpitEvent[]) => {
+    setNotes((cur) => {
+      const held = cur[sessionId] ?? NO_NOTES;
+      const next = addNotes(held, events);
+      return next === held ? cur : { ...cur, [sessionId]: next };
+    });
+  }, []);
+  // Reads the notes of these turns: from the oldest one's start, up to before.
+  const readNotes = useCallback(
+    async (sessionId: string, rows: Turn[], store?: string, before?: number) => {
+      if (!dataSource.getNotes || rows.length === 0) return;
+      const starts = rows.flatMap((t) => (t.startedSeq ? [t.startedSeq] : []));
+      holdNotes(sessionId, await dataSource.getNotes(sessionId, starts.length > 0 ? { store, from: Math.min(...starts), before } : undefined));
+    },
+    [dataSource, holdNotes]
+  );
+  // A sent message was given to this turn, and no event said so here: read it.
+  const readGiven = useCallback(
+    async (sessionId: string, turnId: string) => {
+      const s = shownRef.current;
+      if (s?.session.id === sessionId) await readNotes(sessionId, s.session.turnsList.filter((t) => t.id === turnId), s.cursor.store);
+    },
+    [readNotes]
+  );
   // Events of the selected session that arrive while its turns load.
   const streamedRef = useRef<CockpitEvent[] | null>(null);
   // Events of each turn whose events are loading, by "session/turn".
@@ -783,6 +816,10 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     read
       .then(async (list) => {
         if (older) {
+          // Their notes first, so a turn shows with what it was given.
+          const held = new Set(shownRef.current?.session.turnsList.map((t) => t.id));
+          const oldest = shownRef.current?.session.turnsList.find((t) => t.startedSeq)?.startedSeq;
+          await readNotes(sessionId, list.turns.filter((t) => !held.has(t.id)), list.store, oldest).catch((err) => console.warn(`Reading the notes of ${sessionId} failed:`, err));
           // An older page: the list's cursor is the newest page's, as it was
           // read before; the rows shown gain the older ones.
           setShown((s) =>
@@ -1001,6 +1038,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         // An event with no session (turn.asked, turn.ended) is in no session's
         // live turn.
         if (event.session) {
+          if (event.kind === 'context.added') holdNotes(event.session, [event]);
           const live = addLiveEvent(liveTurnsRef.current, event);
           if (live.next !== liveTurnsRef.current) {
             liveTurnsRef.current = live.next;
@@ -1116,7 +1154,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       unsubscribe();
       feed.connected(false);
     };
-  }, [dataSource, streamOn, feed.hear, feed.restarted, feed.connected]);
+  }, [dataSource, streamOn, holdNotes, feed.hear, feed.restarted, feed.connected]);
 
   // Read the session list. A source that streams hands its first list over
   // with the stream's snapshot, so this only runs for later refreshes there.
@@ -1838,6 +1876,11 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       const isOpen = !!dataSource.subscribe && allSessionsRef.current?.find((s) => s.id === sessionId)?.open;
       const atWork = isOpen ? list.turns.find((t) => turnAtWork(t.state)) : undefined;
       const liveHeld = !!atWork && liveTurnsRef.current[sessionId]?.turn === atWork.id && !liveReads.current.has(`${sessionId}/${atWork.id}`);
+      // What the turns were given while they worked is waited for as the rest
+      // of the session's own is (ownRead).
+      readNotes(sessionId, list.turns, list.store)
+        .catch((err) => console.warn(`Reading the notes of ${sessionId} failed:`, err))
+        .then(() => active && setNotesTold(sessionId));
       // Each shown turn's text comes from the single turn. All of it is read
       // before the turns go on screen, so they show whole; but a session not
       // on screen waits TEXT_WAIT_MS at most. A text that comes later joins the
@@ -1956,6 +1999,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     (!dataSource.getCommands || settingsMade !== null);
   const ownRead =
     queuedTold &&
+    (!dataSource.getNotes || notesTold === selectedSessionId) &&
     (!selectedArchived || !dataSource.getArchiveEvents || archiveRead.facts !== undefined || archiveRead.error !== undefined) &&
     (!dataSource.getCommands || !mayHoldCommands || commandsBySession[selectedSessionId ?? ''] !== undefined);
   // One on screen already is only brought up to date, and one started from a
@@ -2404,6 +2448,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           open={sessionView.open}
           onSend={sendMessage}
           getMessage={getMessage}
+          notes={notes[sessionView.id]}
+          onDelivered={readGiven}
           feed={feed}
           sessionOf={sessionOf}
           prefill={prefill}

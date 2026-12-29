@@ -75,6 +75,8 @@ function fakeService() {
     failTurns: 0,
     // Reads of the turn list wait until release().
     holdTurns: false,
+    // The session's context.added events in the record.
+    notes: [] as object[],
   };
   const count = (k: string) => (reads[k] = (reads[k] ?? 0) + 1);
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
@@ -125,7 +127,7 @@ function fakeService() {
     if (p === '/version') return json({ version: s.version, modified: false });
     if (p.startsWith('/turns/')) return json({ turn: s.turns.find((t) => p === `/turns/${t.id}`) ?? null });
     if (p.includes('/messages/')) return json(s.message);
-    if (p.endsWith('/events')) return json({ store: s.store, seq: s.seq, events: [] });
+    if (p.endsWith('/events')) return json({ store: s.store, seq: s.seq, events: url.searchParams.get('kind') === 'context.added' ? s.notes : [] });
     return json({ error: 'not found' }, 404);
   });
   const send = (line: string) => streams.forEach((c) => c.enqueue(enc.encode(`${line}\n\n`)));
@@ -323,30 +325,78 @@ describe('the lists follow events', () => {
     await act(async () => void r.container.querySelector('#c-reply form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   }
 
-  it('a message given as a note shows delivered from the event, though its read still says pending', async () => {
+  // Where the conversation shows a text: inside a turn, or in a row at the end.
+  const places = (r: Rendered, text: string) =>
+    [...r.container.querySelectorAll('#convo .bubble')].filter((b) => b.textContent === text).map((b) => (b.closest('.m-steer') ? 'turn' : 'end'));
+  const row = (n: number, state: string, over: object = {}): Row => ({ id: `t_${n}`, session: 's1', number: n, agent: 'claude', state, asked: `2026-12-23T10:00:0${n}Z`, started: `2026-12-23T10:01:0${n}Z`, started_seq: 100 + n, model_calls: 1, ...over });
+
+  it('a message given as a note moves into its turn from the event, though its read still says pending', async () => {
     svc.s.turns = [working()];
     const r = await open();
     await send(r, 'also this');
     await pass(20_000);
     expect(svc.n(MESSAGE)).toBe(1);
-    expect(r.container.querySelector('.tb.pending')).not.toBeNull();
-    expect(r.container.querySelector('.tb.pending.delivered')).toBeNull();
+    expect(places(r, 'also this')).toEqual(['end']);
     svc.push(NOTE);
     await pass(1000);
-    expect(r.container.querySelectorAll('.tb.pending.delivered')).toHaveLength(1);
+    expect(places(r, 'also this')).toEqual(['turn']);
     await pass(20_000);
-    expect(r.container.querySelectorAll('.tb.pending.delivered')).toHaveLength(1);
+    expect(places(r, 'also this')).toEqual(['turn']);
     expect(svc.n(MESSAGE)).toBeLessThanOrEqual(2);
   });
 
-  it('a note given before the send was answered shows delivered too', async () => {
+  it('a note given before the send was answered shows in its turn alone too', async () => {
     svc.s.turns = [working()];
     const r = await open();
     svc.push(NOTE);
     await pass(1000);
     await send(r, 'also this');
     await pass(1000);
-    expect(r.container.querySelectorAll('.tb.pending.delivered')).toHaveLength(1);
+    expect(places(r, 'also this')).toEqual(['turn']);
+  });
+
+  it('it stays in its turn alone once that turn ended and later ones ran, with another message waiting, and after a reload', async () => {
+    const other = row(3, 'submitted', { started: undefined, started_seq: undefined, prompt: 'a result that waits', origin: { kind: 'asked' }, message: 'm_9' });
+    svc.s.turns = [{ ...working(), model_calls: 1 }, other];
+    const r = await open();
+    await send(r, 'also this');
+    await pass(1000);
+    expect([places(r, 'also this'), places(r, 'a result that waits')]).toEqual([['end'], ['end']]);
+    svc.push(NOTE);
+    await pass(1000);
+    expect([places(r, 'also this'), places(r, 'a result that waits')]).toEqual([['turn'], ['end']]);
+    // The turn ends, and the one that waited runs: its events take the live place.
+    svc.s.turns = [{ ...working(), state: 'completed', model_calls: 1 }, { ...other, ...row(3, 'working') }];
+    svc.push({ kind: 'turn.ended', turn: 't_1', job_session: 's1', state: 'completed' });
+    svc.push({ kind: 'turn.started', session: 's1', turn: 't_3' });
+    await pass(2000);
+    expect(places(r, 'also this')).toEqual(['turn']);
+    svc.s.turns = [svc.s.turns[0], row(3, 'completed'), row(4, 'completed')];
+    svc.push({ kind: 'turn.ended', turn: 't_3', job_session: 's1', state: 'completed' });
+    svc.push({ kind: 'turn.started', session: 's1', turn: 't_4' });
+    svc.push({ kind: 'turn.ended', turn: 't_4', job_session: 's1', state: 'completed' });
+    await pass(3000);
+    expect(r.container.querySelectorAll('#convo .tb').length).toBe(3);
+    expect(places(r, 'also this')).toEqual(['turn']);
+    // A reload: a fresh page, with only the record to read.
+    r.unmount();
+    svc.s.notes = [{ id: 'e_note', seq: 95, time: '2026-12-23T10:00:30Z', ...NOTE }];
+    const again = await open();
+    expect(places(again, 'also this')).toEqual(['turn']);
+  });
+
+  it('with the stream down, a delivered message stays at the end until its turn is read to hold it', async () => {
+    svc.s.turns = [working()];
+    const r = await open();
+    await send(r, 'also this');
+    svc.s.eventsDown = true;
+    svc.drop();
+    svc.s.message = { state: 'delivered', delivered_to: 't_1' };
+    await pass(5000);
+    expect(places(r, 'also this')).toEqual(['end']);
+    svc.s.notes = [{ id: 'e_note', seq: 95, time: '2026-12-23T10:00:30Z', ...NOTE }];
+    await pass(5000);
+    expect(places(r, 'also this')).toEqual(['turn']);
   });
 
   it("a given message's turn leaves the queue, though the list still has it queued", async () => {

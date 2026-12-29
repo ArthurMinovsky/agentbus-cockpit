@@ -2168,11 +2168,11 @@ describe('The turn list from the API', () => {
     expect(eventReads(svc, 'T1-s1')).toBe(1);
     expect(eventReads(svc, 'T2-s1')).toBe(0);
     // Every read of a session's events names one turn, or only its "!"
-    // commands from before 0.5 (the command.* kinds).
+    // commands from before 0.5 (the command.* kinds) or its turns' notes.
     expect(
       svc.reqs.some((q) => {
         const p = new URLSearchParams(q.query);
-        return /\/sessions\/[^/]+\/events$/.test(q.path) && !p.has('turn') && !(p.get('kind') ?? '').startsWith('command.');
+        return /\/sessions\/[^/]+\/events$/.test(q.path) && !p.has('turn') && !/^(command\.|context\.added$)/.test(p.get('kind') ?? '');
       })
     ).toBe(false);
     r.unmount();

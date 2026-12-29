@@ -2,7 +2,7 @@
 // session goes to its running turn as a note when the same agent runs that
 // turn; otherwise it queues. The service decides, and the cockpit sends as
 // always. A message offered as a note is pending until a model call takes it;
-// then it is delivered, and stays a message that names the turn that got it.
+// then it is delivered, and shows only inside the turn that got it (notesOf).
 // It makes no turn of its own and is never called canceled. If the running
 // turn ends first, the message runs as an ordinary turn.
 //
@@ -105,7 +105,9 @@ export function sentOf(answer: unknown): Sent {
   return {
     message: str(answer, STEER_API.sentMessage),
     steer: str(answer, STEER_API.sentSteer),
-    pending: str(answer, STEER_API.state) === STEER_API.pending,
+    // One sent again under its key may be delivered already: it waits, as one
+    // offered does, until its turn shows it.
+    pending: [STEER_API.pending, STEER_API.delivered].some((s) => s === str(answer, STEER_API.state)),
   };
 }
 
@@ -171,6 +173,29 @@ export function givenNotes(events: CockpitEvent[] | undefined): SteerNote[] {
     }
   }
   return out;
+}
+
+// The notes of a session's turns, by turn id: each turn's context.added events
+// that hold one, kept whether or not the turn's other events are loaded.
+export type SessionNotes = Readonly<Record<string, CockpitEvent[]>>;
+
+// Joins events to the notes held, each once. The same object when none is new.
+export function addNotes(held: SessionNotes, events: CockpitEvent[]): SessionNotes {
+  let out = held;
+  for (const e of events) {
+    if (!e.turn || givenNotes([e]).length === 0 || out[e.turn]?.some((x) => x.id === e.id)) continue;
+    out = { ...out, [e.turn]: [...(out[e.turn] ?? []), e] };
+  }
+  return out;
+}
+
+// The notes a turn shows: those held for it and those in its loaded events,
+// each once, in the record's order. A message among them shows in that turn and
+// nowhere else: the conversation asks this of every turn before it draws a
+// message as still waiting.
+export function notesOf(held: CockpitEvent[] | undefined, loaded: CockpitEvent[] | undefined): SteerNote[] {
+  const byId = new Map([...(held ?? []), ...(loaded ?? [])].filter((e) => e.kind === 'context.added').map((e) => [e.id, e]));
+  return givenNotes([...byId.values()].sort((a, b) => (a.seq !== undefined && b.seq !== undefined ? a.seq - b.seq : 0) || Date.parse(a.time) - Date.parse(b.time)));
 }
 
 // Those that carry a message sent to the session: the steers.

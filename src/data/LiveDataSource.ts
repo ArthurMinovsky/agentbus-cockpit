@@ -864,10 +864,17 @@ export class LiveDataSource implements DataSource {
     return (await this.eventsOfKinds(sessionId, COMMAND_KINDS)).map(shellRun).filter((r): r is ShellRun => !!r);
   }
 
-  // Every event of the session of these kinds, oldest first.
-  private async eventsOfKinds(sessionId: string, kinds: readonly string[]): Promise<CockpitEvent[]> {
+  // GET /api/v0/sessions/<id>/events?kind=context.added
+  async getNotes(sessionId: string, range?: { store?: string; from?: number; before?: number }): Promise<CockpitEvent[]> {
+    return this.eventsOfKinds(sessionId, ['context.added'], range);
+  }
+
+  // Every event of the session of these kinds, oldest first; with a range, only
+  // those from its seq on, and no page after the one that reaches before.
+  private async eventsOfKinds(sessionId: string, kinds: readonly string[], range: { store?: string; from?: number; before?: number } = {}): Promise<CockpitEvent[]> {
+    const { store, from, before } = range;
     const out: CockpitEvent[] = [];
-    let cursor: { store: string; after: number } | null = null;
+    let cursor: { store: string; after: number } | null = store && from ? { store, after: from - 1 } : null;
     for (;;) {
       const params = new URLSearchParams({ kind: kinds.join(','), limit: '1000' });
       if (cursor) {
@@ -880,7 +887,7 @@ export class LiveDataSource implements DataSource {
       if (!res.ok) throw new Error(await apiError(res));
       const data = await res.json();
       out.push(...((data.events || []) as CockpitEvent[]));
-      if (data.next_after === null || data.next_after === undefined) return out;
+      if (data.next_after === null || data.next_after === undefined || (before !== undefined && data.next_after >= before)) return out;
       cursor = { store: data.store, after: data.next_after };
     }
   }

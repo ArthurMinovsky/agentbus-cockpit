@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Again, sendFailure } from '../data/unsent';
 import { formatElapsed, liveStatus, LiveTurn, RUNNER_WAIT_MS, steadyNow } from '../data/liveStatus';
 import { harnessName, neverStarted, turnNotes } from '../data/turns';
-import { CockpitEvent, Level, placeOf, QueuedTurn, SavedAgent, SessionDetail, SessionEventsOptions, SessionPlace, ShellRun, Started, Turn, TurnOrigin } from '../types';
+import { Answer, CockpitEvent, Level, placeOf, QueuedTurn, SavedAgent, SessionDetail, SessionEventsOptions, SessionPlace, ShellRun, Started, Turn, TurnOrigin } from '../types';
 import { useNow } from '../utils/useNow';
 import { composing } from '../utils/composing';
 import { Markdown } from './Markdown';
@@ -37,7 +37,7 @@ import { BackButton } from './BackButton';
 import { endTop, followsEnd, replyStartTop } from '../utils/autoscroll';
 import { earlierTurns, turnTotal } from '../data/turnRows';
 import { ListFeed, useListRead } from '../data/listEvents';
-import { fromPerson, givenNotes, MessageState, notSteeredLine, senderName, steerOf } from '../data/steer';
+import { fromPerson, MessageState, notesOf, notSteeredLine, senderName, SessionNotes, SteerNote, steerOf } from '../data/steer';
 import { breadcrumb, CrumbSession, shownAskers } from '../data/breadcrumb';
 
 interface ConvoColumnProps {
@@ -66,6 +66,12 @@ interface ConvoColumnProps {
   onSend?: (prompt: string, agent: string | undefined, key: string) => Promise<Started | undefined | void>;
   // Reads where a message offered to the running turn stands (data/steer.ts).
   getMessage?: (session: string, message: string) => Promise<MessageState | null>;
+  // What the session's turns were given while they worked. A message a turn on
+  // screen holds shows in that turn alone; until then it waits at the end.
+  notes?: SessionNotes;
+  // The service says this turn was given a message no note held here carries:
+  // reads the turn's notes. Rejects when that failed, and is asked again.
+  onDelivered?: (session: string, turn: string) => Promise<void>;
   // Says when a sent message's turn changed; without it they are polled.
   feed?: ListFeed;
   // Finds a session by id in the list the cockpit holds, to show where this
@@ -468,14 +474,14 @@ export interface Pending {
   key: string;
   prompt: string;
   turnsAtSend: number;
-  // pending and delivered are steer's (data/steer.ts): offered to the running
-  // turn as a note and not taken yet, or taken by deliveredTo. A message
-  // the service had to run becomes submitted, then its turn.
-  state: 'sending' | 'submitted' | 'accepted' | 'failed' | 'pending' | 'delivered';
+  // pending is steer's (data/steer.ts): offered to the running turn as a note,
+  // and no turn on screen shows it yet. A message the service had to run
+  // becomes submitted, then its turn. One a turn took is no pending message:
+  // the turn that shows it owns it (notesOf).
+  state: 'sending' | 'submitted' | 'accepted' | 'failed' | 'pending';
   // The message's id (POST /api/v0/turns answers it), and its steer answer.
   message?: string;
   steer?: string;
-  deliveredTo?: string;
   ahead?: number;
   // From the record: when it may start, why its machine does not take it yet,
   // and whether AgentBus queued it to go on with a turn whose vendor could not
@@ -535,27 +541,6 @@ const OLDER_PX = 1200;
 // A queued message whose Cancel came after its turn started.
 export const TOO_LATE = 'It had already started, so it was not cancelled.';
 
-// A message that reached a running turn as a steer note: it stays a message,
-// with no turn of its own, and reads "delivered to turn X", a link to that
-// turn. A turn not held on screen is named by its id.
-const DeliveredFoot: React.FC<{ into: string; turns: Turn[]; onOpen: (t: Turn) => void }> = ({ into, turns, onOpen }) => {
-  const target = turns.find((t) => t.id === into);
-  return (
-    <div className="tb-foot">
-      <span className="tb-state ok">
-        {STATE.delivered} to{' '}
-        {target ? (
-          <Button kind="link" className="delivered-to" onClick={() => onOpen(target)}>
-            turn {target.turnNumber}
-          </Button>
-        ) : (
-          <code className="delivered-to">{into}</code>
-        )}
-      </span>
-    </div>
-  );
-};
-
 // One queued turn as the record lists it. prompt is read from the turn when
 // the list has none (it carries facts only).
 export interface QueuedRow {
@@ -572,6 +557,8 @@ export interface QueuedRow {
   byOthers?: boolean;
   // Who the record says sent it: a result is AgentBus's own, as a retry is.
   origin?: TurnOrigin;
+  // The id of its message: a turn that was given it shows it instead.
+  message?: string;
 }
 
 // An update of a session's pending messages.
@@ -637,6 +624,8 @@ interface TurnBlockProps {
   live: boolean;
   // The events a running turn's status is read from, and the clock for it.
   liveEvents?: CockpitEvent[];
+  // What it was given while it worked, as held apart from its events.
+  held?: CockpitEvent[];
   now: number;
   // The person asked to stop it.
   stopping: boolean;
@@ -663,6 +652,7 @@ const TurnBlock = React.memo(function TurnBlock({
   folder,
   live,
   liveEvents,
+  held,
   now,
   stopping,
   onSelect,
@@ -685,7 +675,7 @@ const TurnBlock = React.memo(function TurnBlock({
   // partial text over the single turn's whole reply.
   const answer = turn.reply;
   const answerCut = !detail && turn.replyTruncated;
-  const notes = turnNotes(detail);
+  const replayErrors = turnNotes(detail).replayErrors;
   // While the turn runs, one line stands where its reply will be:
   // it never grows. The reply replaces it once the last reply is in.
   const status = liveEvents && liveEvents.length > 0 ? liveStatus(liveEvents, now, turn.agent) : undefined;
@@ -728,6 +718,62 @@ const TurnBlock = React.memo(function TurnBlock({
     head.model ? <i className="tb-model" title="The model this turn ran on">{head.model}</i> : null,
     calls !== undefined ? <i className="tb-calls">{calls} {calls === 1 ? 'model call' : 'model calls'}</i> : null,
   ].filter((x): x is React.ReactElement => x !== null);
+
+  // What reached this turn while it worked, as the record holds it: a message,
+  // with its sender and id, or a note of AgentBus's own.
+  const noteBlock = (n: SteerNote, i: number) => (
+    <div key={n.message ?? `note-${i}`} className="m-steer" data-message={n.message} data-kind={n.notice?.kind ?? (n.message ? undefined : 'note')}>
+      {n.notice?.kind === 'result' ? (
+        <ReplyCard agent={noticeAgent(n.notice) ?? AGENTBUS} text={n.text} files={files} />
+      ) : n.notice?.kind === 'command result' ? (
+        <CommandCard text={n.text} />
+      ) : n.notice || !n.message ? (
+        <>
+          <div className="m-origin">{sentWords(n.notice ?? null)}</div>
+          <Delivered>{n.text}</Delivered>
+        </>
+      ) : (
+        <>
+          <div className="m-origin">
+            Steer from <b>{senderName(n.from, agents)}</b>
+            <span className="sep"> · </span>message <code>{n.message}</code>
+          </div>
+          <div className={`m-user${fromPerson(n.from) ? '' : ' from-agent'}`}>
+            <div dir="auto" className="bubble">{n.text}</div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+  const answerBlock = (a: Answer, i: number) => (
+    <React.Fragment key={`answer-${i}`}>
+      <div className="m-agent md-reply earlier">
+        <Markdown text={a.text} files={files} />
+        {/* An earlier reply is markdown too; copy its own source. */}
+        {!turn.replyTruncated && (
+          <div className="m-copy-row">
+            <CopyButton text={a.text} copiedLabel="Copied" />
+          </div>
+        )}
+      </div>
+      <div className="tb-foot">
+        <span className="tb-stat">
+          <time dateTime={a.time} title={new Date(a.time).toLocaleString()}>
+            {formatWhen(a.time)}
+          </time>
+        </span>
+      </div>
+    </React.Fragment>
+  );
+  // Each note where it was given: after the answers the turn had by then.
+  const given = notesOf(held, detail?.events ?? liveEvents).map((n, i) => ({ at: Date.parse(n.time), el: noteBlock(n, i) }));
+  const during = [
+    ...earlierAnswers.flatMap((a, i) => {
+      const before = given.findIndex((n) => !(n.at <= Date.parse(a.time)));
+      return [...given.splice(0, before < 0 ? given.length : before).map((n) => n.el), answerBlock(a, i)];
+    }),
+    ...given.map((n) => n.el),
+  ];
 
   // A turn of the shell agent (a "!" line) reads as a command: its
   // line, its state, and once it ended how, with its output.
@@ -808,53 +854,7 @@ const TurnBlock = React.memo(function TurnBlock({
           </>
         )}
 
-        {/* What reached this turn while it worked, as the record holds it: a
-            message, with its sender and id, or a note of AgentBus's own. */}
-        {givenNotes(detail?.events ?? liveEvents).map((n, i) => (
-          <div key={n.message ?? `note-${i}`} className="m-steer" data-message={n.message} data-kind={n.notice?.kind ?? (n.message ? undefined : 'note')}>
-            {n.notice?.kind === 'result' ? (
-              <ReplyCard agent={noticeAgent(n.notice) ?? AGENTBUS} text={n.text} files={files} />
-            ) : n.notice?.kind === 'command result' ? (
-              <CommandCard text={n.text} />
-            ) : n.notice || !n.message ? (
-              <>
-                <div className="m-origin">{sentWords(n.notice ?? null)}</div>
-                <Delivered>{n.text}</Delivered>
-              </>
-            ) : (
-              <>
-                <div className="m-origin">
-                  Steer from <b>{senderName(n.from, agents)}</b>
-                  <span className="sep"> · </span>message <code>{n.message}</code>
-                </div>
-                <div className={`m-user${fromPerson(n.from) ? '' : ' from-agent'}`}>
-                  <div dir="auto" className="bubble">{n.text}</div>
-                </div>
-              </>
-            )}
-          </div>
-        ))}
-
-        {earlierAnswers.map((a, i) => (
-          <React.Fragment key={i}>
-            <div className="m-agent md-reply earlier">
-              <Markdown text={a.text} files={files} />
-              {/* An earlier reply is markdown too; copy its own source. */}
-              {!turn.replyTruncated && (
-                <div className="m-copy-row">
-                  <CopyButton text={a.text} copiedLabel="Copied" />
-                </div>
-              )}
-            </div>
-            <div className="tb-foot">
-              <span className="tb-stat">
-                <time dateTime={a.time} title={new Date(a.time).toLocaleString()}>
-                  {formatWhen(a.time)}
-                </time>
-              </span>
-            </div>
-          </React.Fragment>
-        ))}
+        {during}
 
         {showLive && (
           <div className="m-live">
@@ -886,7 +886,7 @@ const TurnBlock = React.memo(function TurnBlock({
           </div>
         )}
 
-        {notes.replayErrors.map((msg, i) => (
+        {replayErrors.map((msg, i) => (
           <Notice key={i} kind="error" className="turn-error">
             The earlier turns could not be replayed: {msg}
           </Notice>
@@ -950,6 +950,8 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   agentRemoved,
   onSend,
   getMessage,
+  notes,
+  onDelivered,
   feed,
   sessionOf,
   onStop,
@@ -1266,11 +1268,23 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // hold only the newest pages, so its length is not the count. A message
   // keeps the count it was sent at (turnsAtSend).
   const turnCount = turnTotal(session.turnsList);
+  // The messages the turns on screen show, each inside the turn that took it.
+  const taken = useMemo(
+    () =>
+      new Set(
+        session.turnsList
+          .filter((t) => t.agent !== SHELL_HARNESS && !neverStarted(t))
+          .flatMap((t) => notesOf(notes?.[t.id], t.detail?.events ?? (live?.turn === t.id ? live.events : undefined)))
+          .flatMap((n) => (n.message ? [n.message] : []))
+      ),
+    [session.turnsList, notes, live]
+  );
+  const inTurn = (p: { message?: string }) => !!p.message && taken.has(p.message);
   const recordRows: Pending[] = [];
   const ownTurn = new Set(pending.flatMap((p) => (p.turn ? [p.turn] : [])));
   const ownKey = new Set(pending.map((p) => p.key));
   for (const q of queuedTurns ?? []) {
-    if (ownTurn.has(q.id) || (q.key && ownKey.has(q.key)) || session.turnsList.some((t) => t.id === q.id) || recordUi[q.id]?.gone) continue;
+    if (inTurn(q) || ownTurn.has(q.id) || (q.key && ownKey.has(q.key)) || session.turnsList.some((t) => t.id === q.id) || recordUi[q.id]?.gone) continue;
     recordRows.push({
       key: `turn:${q.id}`,
       prompt: q.prompt ?? '',
@@ -1325,13 +1339,14 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       queueOrder.push(row);
     }
   }
-  const shownPending = [...queueOrder, ...pending.map(asOwn).filter((p) => ![...ownByTurn.values()].some((o) => o.key === p.key))];
+  const shownPending = [...queueOrder, ...pending.map(asOwn).filter((p) => ![...ownByTurn.values()].some((o) => o.key === p.key))].filter((p) => !inTurn(p));
 
   // A pending copy goes once its turn is listed: the turn that carries its
   // key, or, from a source that keeps no keys, any turn newer than the send.
   // A failed one stays, with Retry and Edit, until the person acts on it.
   const keys = session.turnsList.map((t) => t.key).filter(Boolean).join('\n');
   const turnIds = session.turnsList.map((t) => t.id).join('\n');
+  const settled = pending.filter(inTurn).map((p) => p.key).join('\n');
   useEffect(() => {
     const listed = new Set(session.turnsList.map((t) => t.key).filter(Boolean));
     const ids = new Set(session.turnsList.map((t) => t.id));
@@ -1340,10 +1355,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       // whose request did get through is not left beside its turn. Its turn is
       // known by its key, or by the id the service answered with.
       const next = list.filter((p) =>
-        // A delivered message is final and has no turn of its own: no listed
-        // turn is ever it, not even the id it would have taken.
-        p.state === 'delivered'
-          ? true
+        // The turn that took it shows it.
+        inTurn(p)
+          ? false
           : p.turn && ids.has(p.turn)
             ? false
             : keyed
@@ -1354,7 +1368,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       );
       return next.length === list.length ? list : next;
     });
-  }, [turnCount, keys, keyed, turnIds]);
+  }, [turnCount, keys, keyed, turnIds, settled]);
 
   // The events a running turn's status is read from: its loaded events, or
   // the stream's copy of the session's latest turn.
@@ -1417,7 +1431,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
 
   // A message sent while a turn runs is queued behind it, so a running turn
   // never blocks Send. Only a session the service cannot continue does.
-  const active = shownPending.filter((p) => p.state !== 'failed' && p.state !== 'delivered').length;
+  const active = shownPending.filter((p) => p.state !== 'failed').length;
   const turnRunning = active > 0 || turnAtWork(lastState) || !!open;
   const why = !turnRunning && !resumable ? cannotContinue(session.turnsList) : null;
   const canSend = !!onSend && why === null;
@@ -1520,7 +1534,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       const sent = started ? started.sent : undefined;
       if (started && sent?.pending) set({ state: 'pending', turn: started.turn, message: sent.message, steer: sent.steer });
       else if (started && started.state === 'submitted') set({ state: 'submitted', ahead: started.ahead, turn: started.turn, queuedAt: steadyNow(), message: sent?.message, steer: sent?.steer });
-      else set({ state: 'accepted', turn: started ? started.turn : undefined });
+      else set({ state: 'accepted', turn: started ? started.turn : undefined, message: sent?.message });
     } catch (err) {
       set({
         state: 'failed',
@@ -1597,10 +1611,14 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   useListRead(feed, 'sent', readWaiting, QUEUED_POLL_MS, false);
 
   // A message offered to the running turn as a note (steer): read where it
-  // stands until it is delivered or has to run. Delivered: it stays a message
-  // that names the turn that got it. Ran: it waits as any queued message,
-  // and gives way to its turn once the list has it.
+  // stands until it is delivered or has to run. Delivered: the notes of the turn
+  // that got it are read, and it stays here until that turn shows it. Ran: it
+  // waits as any queued message, and gives way to its turn once the list has it.
   const offered = pending.filter((p) => p.state === 'pending' && p.message).map((p) => p.message!).join(',');
+  const olderRef = useRef(older);
+  olderRef.current = older;
+  const turnsRef = useRef(session.turnsList);
+  turnsRef.current = session.turnsList;
   const readOffered = useMemo(
     () =>
       !getMessage || offered === ''
@@ -1609,28 +1627,24 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             eachOf(offered.split(','), async (message) => {
               const m = await getMessage(sessionId, message);
               if (!wanted() || !m || m.state === 'pending') return;
+              if (m.state === 'delivered') {
+                // Its turn is among the earlier ones not read yet: it shows there.
+                if (olderRef.current && !turnsRef.current.some((t) => t.id === m.deliveredTo))
+                  setPendingRef.current((list) => list.filter((x) => x.message !== message));
+                else await onDelivered?.(sessionId, m.deliveredTo);
+                return;
+              }
               setPendingRef.current((list) =>
                 list.map((x) =>
                   x.message !== message || x.state !== 'pending'
                     ? x
-                    : m.state === 'delivered'
-                      ? { ...x, state: 'delivered', deliveredTo: m.deliveredTo }
-                      : { ...x, state: 'submitted', turn: m.turn ?? x.turn, queuedAt: steadyNow() }
+                    : { ...x, state: 'submitted', turn: m.turn ?? x.turn, queuedAt: steadyNow() }
                 )
               );
             }),
-    [offered, getMessage, sessionId]
+    [offered, getMessage, onDelivered, sessionId]
   );
   useListRead(feed, 'sent', readOffered, QUEUED_POLL_MS, false);
-  // The stream said which turn was given a message: that settles its row,
-  // whatever a read says. It may come before the send's own answer.
-  const given = feed?.given;
-  useEffect(() => {
-    if (!given) return;
-    const taken = (p: Pending) => (p.state === 'pending' || p.state === 'submitted') && !!p.message && given.has(p.message);
-    if (pending.some(taken))
-      setPendingRef.current((list) => list.map((p) => (taken(p) ? { ...p, state: 'delivered', deliveredTo: given.get(p.message!) } : p)));
-  }, [given, pending]);
 
   // The turns on screen or within NEAR_PX of it, told as the chat scrolls.
   // A browser without IntersectionObserver is told every turn.
@@ -1674,13 +1688,6 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     };
   }, [turnIdList, session.id]);
 
-  // A delivered message's link: opens the turn that took it, and brings it
-  // into view.
-  const openTurn = (t: Turn) => {
-    selectTurn(t);
-    turnEls.current.get(t.id)?.scrollIntoView?.({ block: 'start' });
-  };
-
   // One message not yet a turn. A refused one carries the service's words,
   // Edit (back to the box) and Dismiss.
   const pendingRow = (p: Pending) => {
@@ -1690,7 +1697,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     return (
     <div
       key={p.key}
-      className={`tb pending${p.state === 'submitted' ? ' queued' : ''}${p.state === 'failed' ? ' failed' : ''}${p.state === 'delivered' ? ' delivered' : ''}`}
+      className={`tb pending${p.state === 'submitted' ? ' queued' : ''}${p.state === 'failed' ? ' failed' : ''}`}
       data-key={p.key}
     >
       {isCommandResult(p, notice) ? (
@@ -1703,9 +1710,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           </div>
         </>
       )}
-      {p.state === 'delivered' && p.deliveredTo ? (
-        <DeliveredFoot into={p.deliveredTo} turns={session.turnsList} onOpen={openTurn} />
-      ) : p.state === 'failed' ? (
+      {p.state === 'failed' ? (
         <div className="tb-foot">
           <Notice kind="error" inline>
             {p.error}
@@ -1972,6 +1977,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                   folder={folder && folder !== sessionFolder ? folder : undefined}
                   live={live !== undefined}
                   liveEvents={liveEvents}
+                  held={notes?.[turn.id]}
                   // The clock matters only to a turn with a live status; the
                   // others get a fixed value, so its ticks leave them alone.
                   now={liveEvents ? now : 0}
