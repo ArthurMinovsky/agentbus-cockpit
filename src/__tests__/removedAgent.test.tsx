@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { DataSource, SavedAgent, SessionSummary } from '../types';
-import { ev, flushTurns, liveReplay, render, unmountAll, until } from './helpers';
+import { click, ev, flushTurns, liveReplay, render, unmountAll, until } from './helpers';
 
 afterEach(() => {
   unmountAll();
@@ -25,7 +25,7 @@ const why = (c: HTMLElement) => c.querySelector('#c-reply .reply-foot .reply-why
 const box = (c: HTMLElement) => c.querySelector('#c-reply textarea') as HTMLTextAreaElement;
 
 // The cockpit on one session of agent, with what the service says of the agents.
-async function open(service: Pick<DataSource, 'listAgents' | 'agentMissing'>, agent: Partial<SessionSummary> & { agent_id: string } = { agent: 'claude', agent_id: 'a_builder' }) {
+async function open(service: Partial<DataSource>, agent: Partial<SessionSummary> & { agent_id: string } = { agent: 'claude', agent_id: 'a_builder' }) {
   const live = liveReplay(
     [
       ev({ session: S, kind: 'turn.started', turn: 'T1', text: 'hi' }),
@@ -120,6 +120,66 @@ describe('a session whose agent was removed', () => {
     list = async () => [OTHER];
     await agentsChanged();
     expect(why(c)).toBe(LINE);
+  });
+});
+
+describe('a message to a removed agent says why once', () => {
+  const refusal = (words: string, status: number) => async () => Promise.reject(Object.assign(new Error(words), { status }));
+  const times = (c: HTMLElement, words: string) => c.querySelector('#convo')!.textContent!.split(words).length - 1;
+  const rowOf = (c: HTMLElement) => c.querySelector('.tb.pending.failed');
+  const actions = (c: HTMLElement) => [...rowOf(c)!.querySelectorAll('button')].map((b) => b.textContent);
+  const send = async (c: HTMLElement, text: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(c), text);
+      box(c).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(c.querySelector('#c-reply button.go'));
+    await flushTurns();
+  };
+
+  it('with the agents read: under the box, and the message keeps Edit and Dismiss', async () => {
+    const { c } = await open({ listAgents: async () => [OTHER], agentMissing: async () => true, sendMessage: refusal(LINE, 403) });
+    await send(c, 'go on');
+    expect(rowOf(c)!.querySelector('.form-error')).toBeNull();
+    expect(actions(c)).toEqual(['Edit', 'Dismiss']);
+    expect(times(c, LINE)).toBe(1);
+  });
+
+  it('before the page knows: on the message, and it moves under the box once the agents are read', async () => {
+    let list: () => Promise<SavedAgent[]> = async () => [BUILDER];
+    const { c, agentsChanged } = await open({ listAgents: () => list(), agentMissing: async () => true, sendMessage: refusal(LINE, 403) });
+    await send(c, 'go on');
+    expect(rowOf(c)!.querySelector('.form-error')!.textContent).toBe(LINE);
+    expect(why(c)).toBeNull();
+    list = async () => [OTHER];
+    await agentsChanged();
+    expect(rowOf(c)!.querySelector('.form-error')).toBeNull();
+    expect(why(c)).toBe(LINE);
+    expect(times(c, LINE)).toBe(1);
+  });
+
+  it('a message that was queued as the agent was removed', async () => {
+    const ended = 'its agent was removed before this turn started; send it to another agent';
+    const { c } = await open({
+      listAgents: async () => [OTHER],
+      agentMissing: async () => true,
+      sendMessage: async () => ({ session: S, turn: 'T2', state: 'submitted' }),
+      queuedTurn: async () => ({ ended: true, failed: true, why: ended }),
+    });
+    await send(c, 'go on');
+    await until(() => !!rowOf(c), 'the message that did not run');
+    expect(rowOf(c)!.querySelector('.form-error')).toBeNull();
+    expect(actions(c)).toEqual(['Edit', 'Dismiss']);
+    expect(why(c)).toBe(LINE);
+  });
+
+  it.each([
+    ['a command, which runs without the agent', '!ls', 'your key may not run commands', 403],
+    ['a message whose send failed for something else', 'go on', 'the store is busy', 500],
+  ])('and hides no other reason: %s', async (_what, text, words, status) => {
+    const { c } = await open({ listAgents: async () => [OTHER], agentMissing: async () => true, sendMessage: refusal(words, status) });
+    await send(c, text);
+    expect(rowOf(c)!.querySelector('.form-error')!.textContent).toBe(words);
   });
 });
 

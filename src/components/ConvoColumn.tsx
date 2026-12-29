@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Again, sendFailure } from '../data/unsent';
+import { Again, SendFailure, sendFailure } from '../data/unsent';
 import { formatElapsed, liveStatus, LiveTurn, RUNNER_WAIT_MS, steadyNow } from '../data/liveStatus';
 import { harnessName, neverStarted, turnNotes } from '../data/turns';
 import { Answer, CockpitEvent, Level, placeOf, QueuedTurn, SavedAgent, SessionDetail, SessionEventsOptions, SessionPlace, ShellRun, Started, Turn, TurnOrigin } from '../types';
@@ -501,7 +501,7 @@ export interface Pending {
   // Why it failed, in the API's words.
   error?: string;
   // How it failed (sendFailure in data/unsent.ts).
-  failure?: { maybe: boolean; sameKey: boolean };
+  failure?: SendFailure;
   // Refused because the session gives more room than its agent's mode
   // (data/agentMode.ts): the agent, whose dialog the card links to.
   modeAgent?: string;
@@ -1701,8 +1701,13 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     };
   }, [turnIdList, session.id]);
 
+  // The line under the box already says why this message did not run: the
+  // session's agent was removed, and it was refused for that (403), or it was
+  // queued then and never started. A command runs without the agent, so its
+  // refusal is about something else.
+  const saidBelow = (p: Pending) => !!agentRemoved && p.agent !== SHELL_HARNESS && (p.failure ? p.failure.status === 403 : !!p.turn);
   // One message not yet a turn. A refused one carries the service's words,
-  // Edit (back to the box) and Dismiss.
+  // unless the line under the box has them, Edit (back to the box) and Dismiss.
   const pendingRow = (p: Pending) => {
     // The record says AgentBus sent it, before its text is read.
     const byAgentBus = p.origin?.kind === 'result' || !!p.retry;
@@ -1725,9 +1730,11 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       )}
       {p.state === 'failed' ? (
         <div className="tb-foot">
-          <Notice kind="error" inline>
-            {p.error}
-          </Notice>
+          {!saidBelow(p) && (
+            <Notice kind="error" inline>
+              {p.error}
+            </Notice>
+          )}
           <Button kind="link" className="pend-back" onClick={() => takeBack(p)}>
             Edit
           </Button>
