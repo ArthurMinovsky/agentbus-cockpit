@@ -21,8 +21,8 @@ export const AGENT_HELP = {
   box: 'The box keeps its commands inside your folder. Turn this off only when a tool it needs cannot run in the box.',
   boxes: {
     '': 'The box keeps its commands inside the folder it works in.',
-    none: 'Outside a copy, its commands can write beyond your folder.',
-    asker: 'Outside a copy, it has the box only when the agent that asks it has one.',
+    none: 'Its commands can write beyond your folder.',
+    asker: 'It has the box only when the agent that asks it has one.',
   },
   home: 'Whose setup its turns use: yours, or a home of its own with its own sign-in. It is set when the agent is made and cannot change after.',
   homes: { person: 'Its turns use your setup and your sign-in.', agent: 'Its turns use a home of its own, with its own sign-in.' },
@@ -33,14 +33,11 @@ export const AGENT_HELP = {
 export const IN_FOLDER = 'It works in the folder itself, so its edits land there at once.';
 export const NEEDS_DIRECT = 'Saved in Copy mode, which is retired. To work on a folder, it must be switched to Direct.';
 export const TO_DIRECT = 'Switch to Direct';
-// Why an old Copy session takes no message, in the service's words
-// (queue.CopySessionRetired), which answers one with them too.
+// Why an old Copy session takes no message. It says nothing of the copy itself,
+// which may be on its machine or may be long removed.
 export const copySessionRetired = (session: string) =>
-  'This session worked in a copy of your folder, and Copy is retired, so it takes no more turns. ' +
-  'Nothing was started and your folder is unchanged. ' +
-  "The copy is still on its machine's disk, where it was. " +
-  `To go on, start a new session and ask its agent to continue from session ${session}: ` +
-  'it works in a scratch of its own, or in the folder when you name it.';
+  'This session worked in a copy of your folder. Copy is retired, so it takes no more turns. ' +
+  `To go on, start a new session and ask its agent to continue from session ${session}.`;
 // With its box off, an agent in the folder itself has none.
 export const NO_BOX = 'With no box, its commands can write outside your folder.';
 

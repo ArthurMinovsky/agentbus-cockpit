@@ -217,7 +217,7 @@ export const ARCHIVE_RUNNING = 'This session has not finished a turn yet, so it 
 // Direct session runs in the person's folder, so nothing is said of a copy.
 const ARCHIVE_LINE: Record<SessionPlace, string> = {
   direct: 'It leaves the list. To bring it back, unarchive it.',
-  copy: 'It leaves the list. Its copy stays on its machine. Unarchive it to read it again.',
+  copy: 'It leaves the list. Nothing of its copy is removed. Unarchive it to read it again.',
   none: 'It leaves the list, and its scratch files are lost, unless another open session shares them. To bring it back, unarchive it.',
 };
 export const archiveLine = (place: SessionPlace) => ARCHIVE_LINE[place];

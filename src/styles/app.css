@@ -475,7 +475,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .panel-slot { display: contents; }
 #app.nopanel #convo { width: auto; flex: 1; min-width: 0; }
 .c-in { max-width: 48rem; }
-#c-reply .box { max-width: 45.6rem; }
+#c-reply .box, #c-reply .reply-foot { max-width: 45.6rem; }
 #c-msgs { padding-top: 1.2rem; }
 #p-head .icon-btn { flex: none; width: 1.75rem; height: 1.75rem; margin-right: -0.25rem; }
 
