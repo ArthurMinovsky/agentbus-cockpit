@@ -407,6 +407,9 @@ export interface RunnerInfo {
   capacity_set?: boolean;
   // Its delegated turns: how many it runs at once, runs now, and waits.
   delegated?: { at_once: number; busy: number; waiting: number };
+  // Its runner was asked to stop: it finishes its running turns first, turns of
+  // them, and takes no new ones. Only while that lasts and it is online.
+  finishing?: { turns: number };
   // When control last heard its report still stands.
   reported_at?: string;
   inventory?: { turns?: { total: number }; folder_jobs?: { total: number }; cpus?: number };

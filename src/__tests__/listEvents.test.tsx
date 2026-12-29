@@ -10,6 +10,7 @@ import { RUNNERS_SLOW_MS } from '../components/RunnersList';
 import { TurnsClient } from '../data/jobs';
 import { listsOf } from '../data/listEvents';
 import { LiveDataSource } from '../data/LiveDataSource';
+import { QUEUE_SLOW_MS } from '../data/useJobs';
 import { resetClock } from '../data/liveStatus';
 import { CockpitEvent, PendingMachine, RunnerInfo } from '../types';
 import { resetAttention } from '../utils/tabAttention';
@@ -390,6 +391,32 @@ describe('the lists follow events', () => {
   });
 });
 
+// The service writes no event when a runner starts or stops finishing.
+describe('a turn that waits for a runner that finishes its turns first', () => {
+  const WHY = 'The runner of build-box is being replaced: new turns start when its running turns end (1 still running).';
+  const held = (over: Record<string, unknown> = {}): Row => ({ id: 't_2', session: 's1', number: 2, agent: 'claude', state: 'submitted', asked: '2026-12-23T10:00:00Z', prompt: 'next', ...over });
+
+  it('says so, and stops saying so, within a minute and with no reload', async () => {
+    const [done] = svc.s.turns;
+    svc.s.turns = [done, held()];
+    const r = await open();
+    const words = () => r.container.querySelector('#convo .tb.pending .tb-state')!.textContent;
+    expect(words()).toBe('submitted · waiting for a runner');
+    svc.s.turns = [done, held({ wait_reason: 'runner_finishing', wait_why: WHY })];
+    await pass(QUEUE_SLOW_MS + 1000, 5000);
+    expect(words()).toBe(WHY);
+    svc.s.turns = [done, held()];
+    await pass(QUEUE_SLOW_MS + 1000, 5000);
+    expect(words()).toBe('submitted · waiting for a runner');
+  });
+
+  it('with no turn waiting, the turns are not read by the minute', async () => {
+    await open();
+    await pass(3 * QUEUE_SLOW_MS, 5000);
+    expect(svc.n('/turns')).toBe(0);
+  });
+});
+
 describe('the lists follow events only only on a stream that is up', () => {
   const quiet = { '/turns': 0 };
   const polled = (least: number) => {
@@ -575,6 +602,18 @@ describe('the app opened on Machines', () => {
     svc.s.runners = [machine('con_a'), machine('con_b')];
     await pass(RUNNERS_SLOW_MS + 1000, 5000);
     expect(machineRow(r, 'con_b')!.querySelector('[data-state]')).toBeNull();
+  });
+
+  it('a machine that is finishing says so within a minute, and stops when it no longer is', async () => {
+    const r = await openMachines();
+    const line = () => machineRow(r, 'con_b')!.querySelector('.row-line')?.textContent;
+    expect(line()).toBeUndefined();
+    svc.s.runners = [machine('con_a'), machine('con_b', { finishing: { turns: 1 } })];
+    await pass(RUNNERS_SLOW_MS + 1000, 5000);
+    expect(line()).toBe('finishing · 1 turn left');
+    svc.s.runners = [machine('con_a'), machine('con_b')];
+    await pass(RUNNERS_SLOW_MS + 1000, 5000);
+    expect(line()).toBeUndefined();
   });
 
   it('a machine that goes silent shows though the first read after its event fails', async () => {

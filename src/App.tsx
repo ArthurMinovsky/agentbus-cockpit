@@ -614,7 +614,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     }
   }, [dataSource, queuedKeys, textRetry]);
   const queuedRows: QueuedRow[] | undefined = queueView
-    ? queuedOf(shownId).map((t) => ({ id: t.id, key: t.idempotency_key, agent: t.agent_id ?? t.agent, ahead: t.ahead, notBefore: t.not_before, retry: t.origin?.kind === 'retry', prompt: queuedTexts[`${shownId}\n${t.id}`] ?? undefined, byOthers: !!t.origin, origin: turnOrigin(t.origin) }))
+    ? queuedOf(shownId).map((t) => ({ id: t.id, key: t.idempotency_key, agent: t.agent_id ?? t.agent, ahead: t.ahead, notBefore: t.not_before, waitWhy: t.wait_why, retry: t.origin?.kind === 'retry', prompt: queuedTexts[`${shownId}\n${t.id}`] ?? undefined, byOthers: !!t.origin, origin: turnOrigin(t.origin) }))
     : undefined;
   const queuedTold = !dataSource.getTurnText || queuedOf(selectedSessionId).every((t) => queuedTexts[`${selectedSessionId}\n${t.id}`] !== undefined);
   const loading = allSessions === null;

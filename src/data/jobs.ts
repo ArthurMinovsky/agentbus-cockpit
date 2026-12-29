@@ -56,6 +56,10 @@ export interface ApiTurn {
   // For a queued turn: no runner takes it before this time. Absent when it
   // may start at once.
   not_before?: string;
+  // For a queued turn that its machine does not take yet: why, and a sentence
+  // for the person. runner_finishing: its runner finishes its turns first.
+  wait_reason?: string;
+  wait_why?: string;
   stopped?: boolean;
   unsettled?: boolean;
   error?: string;

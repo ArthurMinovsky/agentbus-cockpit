@@ -218,11 +218,12 @@ const TONE: Record<TurnState, Tone> = {
 // A node's state as its word (words.ts STATE, the one word table) and its
 // dot's colour (toneOf). A node whose own turn is done while its asks run
 // waits: grey, "waiting on N". A queued turn with its start time ahead of now
-// says that time (waitWord.ts).
+// says that time (waitWord.ts); why its machine does not take it yet is a
+// sentence, too long for these places.
 export function doingLook(n: Pick<TreeNode, 'doing' | 'running' | 'row' | 'ended' | 'wait'>, now: number): { word: string; cls: Tone } {
   if (n.doing === 'waiting') return { word: `waiting on ${n.running}`, cls: 'dim' };
   const st: TurnState = n.doing === 'done' ? endedState(n) : n.doing;
-  return { word: (n.doing === 'submitted' && n.wait && waitWord(n.wait, now)) || stateWord(st), cls: toneOf(st) };
+  return { word: (n.doing === 'submitted' && n.wait && waitWord({ ...n.wait, waitWhy: undefined }, now)) || stateWord(st), cls: toneOf(st) };
 }
 
 // The count of a node's asks under way, the same words in the list and on

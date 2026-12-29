@@ -277,6 +277,13 @@ describe('the picked machine', () => {
     expect(r.container.querySelector('.pg-side')!.textContent).toContain('This machine runs an older AgentBus. It takes no work until it is updated there.');
   });
 
+  it('says a machine is finishing, with how many turns are left, and no count at 0', async () => {
+    const at = (turns: number) => ({ ...full, id: `m${turns}`, finishing: { turns } });
+    const r = await render(<MachinesView runners={[at(2), at(1), at(0), { ...full, id: 'on' }]} error={null} />);
+    const line = (id: string) => r.container.querySelector(`.rn-machines [data-runner="${id}"] .row-line`)?.textContent;
+    expect(['m2', 'm1', 'm0', 'on'].map(line)).toEqual(['finishing · 2 turns left', 'finishing · 1 turn left', 'finishing', undefined]);
+  });
+
   it('shows the machine a session names, with no boilerplate about what a runner is', async () => {
     const r = await render(<MachinesView runners={[{ ...full, id: 'con_8a7b6c5d4e3f2a10' }]} error={null} />);
     const machine = factsOf(r.container.querySelector('.pg-side')!).get('Machine')!;

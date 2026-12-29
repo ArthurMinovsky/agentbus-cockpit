@@ -125,6 +125,7 @@ const MachinesTable: React.FC<{
               icon={<MachineIcon />}
               name={r.name}
               status={<MachineStatus r={r} />}
+              line={finishingWords(r)}
               on={selected === r.id}
               onSelect={() => onSelect(r.id)}
               data={[
@@ -155,6 +156,11 @@ const MachinesTable: React.FC<{
     </>
   );
 };
+
+// A machine whose runner finishes its turns before it stops, and how many are
+// left.
+const finishingWords = ({ finishing }: RunnerInfo): string | undefined =>
+  finishing && (finishing.turns > 0 ? `${STATE.finishing} · ${plural(finishing.turns, 'turn')} left` : STATE.finishing);
 
 // What is wrong with a machine, if anything.
 const MachineStatus: React.FC<{ r: RunnerInfo }> = ({ r }) =>

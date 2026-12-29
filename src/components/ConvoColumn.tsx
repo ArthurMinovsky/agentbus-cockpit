@@ -477,9 +477,11 @@ export interface Pending {
   steer?: string;
   deliveredTo?: string;
   ahead?: number;
-  // From the record: when it may start, and whether AgentBus queued it to go
-  // on with a turn whose vendor could not be reached (data/waitWord.ts).
+  // From the record: when it may start, why its machine does not take it yet,
+  // and whether AgentBus queued it to go on with a turn whose vendor could not
+  // be reached (data/waitWord.ts).
   notBefore?: string;
+  waitWhy?: string;
   retry?: boolean;
   // When the service answered queued, on the steady local clock (steadyNow).
   queuedAt?: number;
@@ -562,6 +564,7 @@ export interface QueuedRow {
   agent?: string;
   ahead?: number;
   notBefore?: string;
+  waitWhy?: string;
   retry?: boolean;
   prompt?: string;
   // Asked by AgentBus (a delivered result) or another agent, not the person:
@@ -1276,6 +1279,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       state: 'submitted',
       ahead: q.ahead,
       notBefore: q.notBefore,
+      waitWhy: q.waitWhy,
       retry: q.retry,
       turn: q.id,
       agent: q.agent,
@@ -1298,9 +1302,9 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // does not list yet (just sent, or failed) goes at the end.
   const asOwn = (p: Pending): Pending => {
     const q = p.state === 'failed' && !p.turn ? queuedByKey.get(p.key) : undefined;
-    if (q && !session.turnsList.some((t) => t.id === q.id)) return { ...p, state: 'submitted', turn: q.id, ahead: q.ahead, notBefore: q.notBefore, retry: q.retry, error: undefined, queuedAt: undefined };
+    if (q && !session.turnsList.some((t) => t.id === q.id)) return { ...p, state: 'submitted', turn: q.id, ahead: q.ahead, notBefore: q.notBefore, waitWhy: q.waitWhy, retry: q.retry, error: undefined, queuedAt: undefined };
     const listed = p.state === 'submitted' && p.turn ? queuedById.get(p.turn) : undefined;
-    return listed ? { ...p, ahead: listed.ahead, notBefore: listed.notBefore, retry: listed.retry } : p;
+    return listed ? { ...p, ahead: listed.ahead, notBefore: listed.notBefore, waitWhy: listed.waitWhy, retry: listed.retry } : p;
   };
   const ownByTurn = new Map<string, Pending>();
   for (const p of pending) {
@@ -1715,7 +1719,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
         </div>
       ) : (
         <div className="tb-foot">
-          <span className="tb-state">
+          <span className={`tb-state${p.waitWhy ? ' whole' : ''}`}>
             {p.state === 'sending'
               ? STATE.sending
               : p.state === 'pending'

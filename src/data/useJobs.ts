@@ -7,6 +7,10 @@ import { ListFeed, useListRead } from './listEvents';
 // How often the turns are read again while no stream says when they change
 // (data/listEvents.ts).
 export const POLL_MS = 2000;
+// How often they are read while events say the rest and a turn waits. The
+// service writes no event when what it waits for changes, such as a runner that
+// starts to finish its turns first, or stops.
+export const QUEUE_SLOW_MS = 60_000;
 
 // The turns of the queue, tied together.
 export interface QueueView {
@@ -56,7 +60,7 @@ export function queueView(turns: ApiTurn[], error: string | null, refresh: () =>
 }
 
 // The turns, read again when the feed says they changed (data/listEvents.ts),
-// and every POLL_MS while it is polled.
+// every POLL_MS while it is polled, and every QUEUE_SLOW_MS while one waits.
 export function useQueue(src: QueueSource | undefined, feed?: ListFeed): QueueView | undefined {
   const pollMs = src?.pollMs ?? POLL_MS;
   const [turns, setTurns] = useState<ApiTurn[]>([]);
@@ -82,7 +86,8 @@ export function useQueue(src: QueueSource | undefined, feed?: ListFeed): QueueVi
       }),
     [src]
   );
-  const refresh = useListRead(feed, 'turns', readTurns, pollMs);
+  const slow = !!feed?.stream && turns.some((t) => t.state === 'submitted');
+  const refresh = useListRead(feed, 'turns', readTurns, pollMs, true, slow ? QUEUE_SLOW_MS : undefined);
 
   // A message given to a running turn as a note never runs: its queued turn is
   // over, even where the read came before control marked it so.

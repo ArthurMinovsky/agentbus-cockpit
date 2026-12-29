@@ -206,6 +206,8 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .tb-foot .link-btn:disabled { opacity: 0.5; }
 /* A turn stopped before it started: one quiet line where it sat. */
 .tb-state { font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 65%; }
+/* The service's own sentence is read whole. */
+.tb-state.whole { white-space: normal; overflow-wrap: anywhere; max-width: none; }
 .tb-stat { margin-left: auto; font-size: var(--fs-s); color: var(--ink3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Turn panel header: title, one check line, one strip of small label/value pairs. */
