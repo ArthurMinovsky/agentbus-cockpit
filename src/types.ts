@@ -35,6 +35,8 @@ export interface CockpitEvent {
   tool_input?: Record<string, unknown> | string;
   tool_output?: string;
   tool_error?: boolean;
+  // On wall.refused: what the box refused. path is empty when it is not known.
+  refused?: WallRefusal;
   outcome?: string;
   // The harness's own check, not a person's request; it belongs to no turn.
   probe?: boolean;
@@ -42,6 +44,15 @@ export interface CockpitEvent {
   cost_usd?: number;
   cost_complete?: boolean;
   [key: string]: unknown;
+}
+
+// The part of wall.refused the screens read. unconfirmed: only the system's
+// words for a refusal were seen, in a call's result. expected: refused on
+// purpose, a write of the agent's own CLI.
+export interface WallRefusal {
+  path?: string;
+  unconfirmed?: boolean;
+  expected?: boolean;
 }
 
 // A shell command the person ran in a session's copy with "!" in AgentBus

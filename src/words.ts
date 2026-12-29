@@ -119,4 +119,7 @@ export const TOOL_STATE = {
   failed: 'failed',
   running: 'running',
   none: 'no result',
+  // Beside the state, on a call the box refused something of.
+  refused: 'refused',
+  maybeRefused: 'possibly refused',
 } as const;

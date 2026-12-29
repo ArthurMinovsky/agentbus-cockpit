@@ -173,6 +173,23 @@ export function pairToolCalls(calls: CockpitEvent[], sessionEvents: CockpitEvent
   return pairs;
 }
 
+// What was refused of one tool call in the box, from the turn's wall.refused
+// events that name it by tool_id. possible: only the system's words were seen.
+// paths: each refused path once, none when none is known.
+export interface CallRefusal {
+  possible: boolean;
+  paths: string[];
+}
+
+// A refusal with no tool_id, or one that is expected, is no call's: it shows
+// only as its own row in the Events tab.
+export function callRefusal(call: CockpitEvent, events: CockpitEvent[]): CallRefusal | undefined {
+  if (!call.tool_id) return undefined;
+  const of = events.flatMap((e) => (e.kind === 'wall.refused' && e.tool_id === call.tool_id && e.refused && !e.refused.expected ? [e.refused] : []));
+  if (of.length === 0) return undefined;
+  return { possible: of.every((r) => r.unconfirmed), paths: [...new Set(of.flatMap((r) => (r.path ? [r.path] : [])))] };
+}
+
 // One turn's events, oldest first, with its calls paired and its prompt and
 // final answer read out. The same for the live and the replay source.
 export function turnDetail(rawEvents: CockpitEvent[]): TurnDetail {

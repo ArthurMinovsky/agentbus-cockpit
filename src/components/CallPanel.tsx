@@ -2,7 +2,7 @@ import React from 'react';
 import { toolResult } from '../data/liveStatus';
 import { turnAtWork } from '../data/turnState';
 import { promptLabel } from '../data/notice';
-import { addedContext, CallGroup, callFailed, turnNotes } from '../data/turns';
+import { addedContext, CallGroup, callFailed, callRefusal, turnNotes } from '../data/turns';
 import { Level, ToolCallPair, Turn, TurnDetail } from '../types';
 import { clip, formatDuration, formatTime, toolInputSummary, toolStateClass, toolStateLabel } from '../utils/format';
 import { Markdown } from './Markdown';
@@ -10,6 +10,7 @@ import { Session, STATE } from '../words';
 import { ContextTab, LoadContext } from './ContextTab';
 import { Cost } from './Cost';
 import { PanelHead } from './PanelHead';
+import { Refused } from './Refused';
 
 export type CallTab = 'reply' | 'sent' | 'context';
 
@@ -32,9 +33,16 @@ interface CallPanelProps {
 
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 
-function toolOutcome({ requested, completed }: ToolCallPair, running: boolean) {
+function toolOutcome({ requested, completed }: ToolCallPair, turn: Turn) {
+  const running = turnAtWork(turn.state);
   const state = completed && { tool_error: toolResult(requested, completed).failed };
-  return <span className={toolStateClass(state, running)}>{toolStateLabel(state, running)}</span>;
+  const refusal = callRefusal(requested, turn.detail?.events ?? []);
+  return (
+    <>
+      <span className={toolStateClass(state, running)}>{toolStateLabel(state, running)}</span>
+      {refusal && <Refused refusal={refusal} />}
+    </>
+  );
 }
 
 // The model call level: one request and its reply, from the call's
@@ -166,7 +174,7 @@ export const CallPanel: React.FC<CallPanelProps> = ({ turn, call, tab, onTab, on
                       <td className="sm">
                         <code>{toolInputSummary(tc.requested.tool_input, 80)}</code>
                       </td>
-                      <td>{toolOutcome(tc, turnAtWork(turn.state))}</td>
+                      <td>{toolOutcome(tc, turn)}</td>
                     </tr>
                   ))}
                 </tbody>
