@@ -1436,36 +1436,25 @@ describe('The prompt box', () => {
     r.unmount();
   });
 
-  it('is disabled for a session started in a terminal, with the reason', async () => {
-    const svc = fakeService({ sessions: [row('s1', { resumable: false })], events: { s1: oneTurn('s1', 'first') } });
+  // From a service before 0.7.8, which gives no why.
+  it.each([
+    ['started in a terminal', {}],
+    ['whose first turn did not start', { agent: 'claude', state: 'failed', error: 'the agent could not be started.' }],
+    ['that cannot continue', { agent: 'claude' }],
+  ])('is disabled for a session %s, with one neutral line and no reason made up', async (_what, fields) => {
+    const svc = fakeService({ sessions: [row('s1', { resumable: false })], events: { s1: oneTurn('s1', 'first') }, turnFields: { 'T1-s1': fields } });
     const r = await mount(svc);
     expect((r.container.querySelector('#c-reply textarea') as HTMLTextAreaElement).disabled).toBe(true);
-    expect(r.container.querySelector('#c-reply .reply-why')?.textContent).toBe('Started in a terminal. Continue it there.');
+    expect(r.container.querySelector('#c-reply .reply-why')?.textContent).toBe('This session takes no more turns.');
     r.unmount();
   });
 
-  it('says why when a cockpit session’s first turn did not start', async () => {
-    const svc = fakeService({
-      sessions: [row('s1', { resumable: false })],
-      events: { s1: oneTurn('s1', 'first') },
-      turnFields: { 'T1-s1': { agent: 'claude', state: 'failed', error: 'the agent could not be started.' } },
-    });
+  it('says why a session takes no more turns in the service’s words, and gates nothing', async () => {
+    const why = 'This session ran on neon, which was removed, so the session takes no more turns. Start a new session.';
+    const svc = fakeService({ sessions: [row('s1', { resumable: false, why })], events: { s1: oneTurn('s1', 'first') } });
     const r = await mount(svc);
-    expect((r.container.querySelector('#c-reply textarea') as HTMLTextAreaElement).disabled).toBe(true);
-    expect(r.container.querySelector('#c-reply .reply-why')?.textContent).toBe(
-      'The first turn did not start: the agent could not be started. Start a new session.'
-    );
-    r.unmount();
-  });
-
-  it('never says terminal for a cockpit session that cannot continue', async () => {
-    const svc = fakeService({
-      sessions: [row('s1', { resumable: false })],
-      events: { s1: oneTurn('s1', 'first') },
-      turnFields: { 'T1-s1': { agent: 'claude' } },
-    });
-    const r = await mount(svc);
-    expect(r.container.querySelector('#c-reply .reply-why')?.textContent).toBe('This session cannot take another message. Start a new one.');
+    expect(r.container.querySelector('#c-reply .reply-why')?.textContent).toBe(why);
+    expect((r.container.querySelector('#c-reply textarea') as HTMLTextAreaElement).disabled).toBe(false);
     r.unmount();
   });
 

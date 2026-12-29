@@ -60,6 +60,7 @@ interface ConvoColumnProps {
   resumable?: boolean;
   open?: boolean;
   // The session's own agent was removed: only a "!" command still runs in it.
+  // The words for it are the session's why.
   agentRemoved?: boolean;
   // Given only when the source can continue sessions. Rejects with the API's
   // message. agent is the saved agent a new session's first message goes to
@@ -650,21 +651,9 @@ export function messageKey(): string {
   return `cockpit-msg-${rand}`;
 }
 
-// Why a session that is not running takes no next message. Only a session
-// no run started (no turn names an agent) came from a terminal. One whose
-// only turn failed never started, and says why.
-export function cannotContinue(turns: Turn[]): string {
-  if (turns.length > 0 && turns.every((t) => !t.agent)) return 'Started in a terminal. Continue it there.';
-  if (turns.length === 1 && turns[0].state === 'failed') {
-    const err = turns[0].error?.trim().replace(/\.$/, '');
-    return `The first turn did not start${err ? `: ${err}` : ''}. Start a new ${SESSION}.`;
-  }
-  return `This ${SESSION} cannot take another message. Start a new one.`;
-}
-
-// The words the service refuses such a turn with.
-const agentRemovedLine = (id: string) =>
-  `This session's agent was removed, so the session takes no more turns. To go on, start a new session and ask its agent to continue from session ${id}.`;
+// For a session that takes no more turns, from a service that gives no why
+// (before 0.7.8).
+export const NO_MORE_TURNS = `This ${SESSION} takes no more turns.`;
 
 // The props of one turn in the conversation. Each is a plain value or one
 // that keeps its identity while the person types, so TurnBlock renders a
@@ -1504,12 +1493,14 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   }, [runningId]);
 
   // A message sent while a turn runs is queued behind it, so a running turn
-  // never blocks Send. Only a session the service cannot continue does.
+  // never blocks Send. Nor does a session that says why it takes no more turns:
+  // a command may still run there, and the service answers the rest. One the
+  // service cannot continue, with no why, does.
   const active = shownPending.filter((p) => p.state !== 'failed').length;
   const turnRunning = active > 0 || turnAtWork(lastState) || !!open;
-  const why = !turnRunning && !resumable ? cannotContinue(session.turnsList) : null;
-  const canSend = !!onSend && why === null;
-  const footLine = why ?? (agentRemoved ? agentRemovedLine(session.id) : undefined);
+  const mayGoOn = turnRunning || !!resumable;
+  const canSend = !!onSend && (mayGoOn || !!agentRemoved || !!session.why);
+  const footLine = session.why || (agentRemoved || !mayGoOn ? NO_MORE_TURNS : undefined);
   // Stop shows on the running turn whenever it can be stopped, whatever its
   // status line says (starting, working, waiting on a background command or
   // on its asks, no live events yet). One condition:
@@ -1762,11 +1753,16 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
     };
   }, [turnIdList, session.id]);
 
-  // The line under the box already says why this message did not run: the
-  // session's agent was removed, and it was refused for that (403), or it was
-  // queued then and never started. A command runs without the agent, so its
-  // refusal is about something else.
-  const saidBelow = (p: Pending) => !!agentRemoved && p.agent !== SHELL_HARNESS && (p.failure ? p.failure.status === 403 : !!p.turn);
+  // The line under the box already says why this message did not run: it is the
+  // session's why, in the same words, or the session's agent was removed and the
+  // message was refused for that (403), or was queued then and never started. A
+  // command runs without the agent, so its refusal is about something else.
+  // With no why from the service, the message is the one place that says it.
+  const saidBelow = (p: Pending) => {
+    if (!session.why || p.agent === SHELL_HARNESS) return false;
+    if (p.error === refusalText(session.why, p.agent ?? ownAgent, nextName)) return true;
+    return !!agentRemoved && (p.failure ? p.failure.status === 403 : !!p.turn);
+  };
   // One message not yet a turn. A refused one carries the service's words,
   // unless the line under the box has them, Edit (back to the box) and Dismiss.
   const pendingRow = (p: Pending) => {

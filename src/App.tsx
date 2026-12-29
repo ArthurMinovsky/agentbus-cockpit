@@ -1079,10 +1079,14 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         if (event.kind === 'settings.changed') {
           if (event.setting === 'agents') {
             setAgentsChanges((n) => n + 1);
+            // A removed agent's sessions take no more turns: their rows say why.
+            setListKey((k) => k + 1);
             setAgentsDialog((d) => (d?.edit && !d.stale && agentNamed(event.keys, d.edit.id) ? { ...d, stale: true } : d));
           }
           return;
         }
+        // So do the sessions of a removed machine.
+        if (event.kind === 'runner.removed') setListKey((k) => k + 1);
         // A machine changed: the feed reads the runners again (useRunners).
         if (event.kind !== 'events.dropped' && listsOf(event).includes('runners')) return;
         if (event.kind === 'events.dropped') setAgentsChanges((n) => n + 1);

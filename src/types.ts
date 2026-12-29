@@ -290,6 +290,9 @@ export interface SessionSummary {
   // True when the service can take a next message for this session
   // (POST /api/v0/turns with session).
   resumable?: boolean;
+  // Why the session takes no more turns, in the service's words, those a message
+  // to it is refused with. Absent while it does, and before 0.7.8.
+  why?: string;
   // Whether the key the cockpit is signed in with started the session, as the
   // service works it out. Absent in the recorded files, which know no keys.
   mine?: boolean;
