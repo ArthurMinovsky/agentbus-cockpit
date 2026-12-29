@@ -15,7 +15,7 @@ type Props =
 export const HomeLogins: React.FC<Props> = (props) => {
   const byMachine = 'agent' in props;
   const title = byMachine ? 'Sign-ins' : 'Agent homes';
-  const machines = byMachine ? props.machines?.filter((r) => r.role !== 'connector') : undefined;
+  const machines = byMachine ? props.machines : undefined;
   if (!byMachine && !props.machine.logins?.length) return null;
   return (
     <InfoPart title={title}>

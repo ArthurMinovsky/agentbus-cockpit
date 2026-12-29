@@ -32,7 +32,7 @@ const DIRECT_REVIEWER: AgentPackage = { ...REVIEWER, spec: { ...REVIEWER.spec, m
 const PACKAGES = [REVIEWER, NOTES];
 
 const ROOT: ApiKey = { id: 'key_00000000000000aa', name: 'first key', policy: {}, version: 1, inherits: [] };
-const KEYS = { offered: async () => true, list: async () => [ROOT], me: async () => ROOT, create: vi.fn(), update: vi.fn(), made: vi.fn(), revoke: vi.fn() } as unknown as ApiKeysApi;
+const KEYS = { list: async () => [ROOT], me: async () => ROOT, create: vi.fn(), update: vi.fn(), made: vi.fn(), revoke: vi.fn() } as unknown as ApiKeysApi;
 
 afterEach(() => {
   unmountAll();
@@ -141,13 +141,13 @@ describe('the help', () => {
     for (const name of ['name', 'model', 'description']) expect((field(name) as HTMLInputElement).placeholder, name).toBeTruthy();
   });
 
-  it('is said once: no text twice, none in sight, and no line or icon but the one on where it works', async () => {
+  it('is said once: no text twice, none in sight, and no line or icon', async () => {
     await form();
     await choose(document, 'from', 'package:reviewer');
     const said = [...document.querySelectorAll('.agent-form [title]')].map((x) => title(x)!);
     expect(new Set(said).size).toBe(said.length);
     for (const t of said) expect(document.querySelector('.agent-form')!.textContent).not.toContain(t);
-    expect([...document.querySelectorAll('.act-info, .ad-set .nd-note, .ad-set .form-warn, .ad-set .form-error')].map((x) => x.classList.contains('ad-mode'))).toEqual([true]);
+    expect([...document.querySelectorAll('.act-info, .ad-set .nd-note, .ad-set .form-warn, .ad-set .form-error')]).toEqual([]);
   });
 
   it('is all in the description of its control, for a screen reader', async () => {
@@ -415,7 +415,7 @@ describe("the key's lines", () => {
         at = '.agent-key';
       } else {
         window.history.replaceState(null, '', '/keys');
-        await render(<ApiKeysPage api={KEYS} offered nav={{}} />);
+        await render(<ApiKeysPage api={KEYS} nav={{}} />);
         await flushTurns(3);
         await click(document.querySelector('[data-key] .act-edit'));
         at = '.key-edit';

@@ -5,9 +5,6 @@
 // key above it allow. allow absent keeps everything above; allow [] keeps
 // nothing. Lines change with PATCH and the version read.
 //
-// Whether the service has this is read from its OpenAPI description
-// (takesKeyPolicy), never from a version.
-//
 // A key's value is in the reply that makes it and nowhere else. It is handed
 // to the one dialog that shows it: never kept, never logged, and never in an
 // error's words.
@@ -91,10 +88,10 @@ export interface MadeOn {
 }
 
 // GET /api/v0/keys/{id}/made: what a revoke ends, and apart from it what goes on.
-// automations are names; a service before 0.7.6 does not send them. signins
+// automations are names. signins
 // counts the browsers signed out with it.
 export interface KeyMade {
-  ends: { keys: ApiKey[]; agents: { id: string; name: string; key_id: string }[]; automations?: string[]; ons: MadeOn[]; signins: number };
+  ends: { keys: ApiKey[]; agents: { id: string; name: string; key_id: string }[]; automations: string[]; ons: MadeOn[]; signins: number };
   goes_on: { turns: OpenTurn[]; ons: MadeOn[] };
 }
 
@@ -124,8 +121,6 @@ export const isStale = (e: unknown): e is Error & { stale: StaleKey } => !!(e as
 
 // What the API keys view needs from its source.
 export interface ApiKeysApi {
-  // Whether the service's keys hold lines. false: no view.
-  offered: () => Promise<boolean>;
   list: () => Promise<ApiKey[]>;
   // The key this cockpit calls with.
   me: () => Promise<ApiKey>;
@@ -138,21 +133,9 @@ export interface ApiKeysApi {
   signIns: (id: string) => Promise<KeySignIn[]>;
   endSignIn: (id: string, signIn: string) => Promise<void>;
   // The last 7 days' cost by the key a turn acted with (an agent's) and by the
-  // key that started the work (the person's). Absent: a service without costs.
+  // key that started the work (the person's).
   costs?: (by: 'acting_key' | 'starting_key', from: string) => Promise<CostRow[]>;
 }
-
-type Described = { paths?: Record<string, Record<string, unknown>> };
-
-// Whether keys hold lines that change: the description has PATCH on a key,
-// what a revoke would end, and the calling key.
-export function takesKeyPolicy(openapi: unknown): boolean {
-  const p = (openapi as Described | undefined)?.paths;
-  return !!(p?.['/api/v0/keys/{id}']?.patch && p['/api/v0/keys/{id}/made']?.get && p['/api/v0/keys/me']?.get);
-}
-
-// Whether the service sums costs (GET /api/v0/costs).
-export const takesCosts = (openapi: unknown) => !!(openapi as Described | undefined)?.paths?.['/api/v0/costs']?.get;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -432,9 +415,8 @@ export function readsEverySession(p: KeyPolicy | undefined): boolean {
 
 // Whether the key a cockpit calls with lists every session: neither it nor a
 // key above it hides one. What cannot be read is a no.
-export async function listsEverySession(api: Pick<ApiKeysApi, 'offered' | 'me' | 'list'>): Promise<boolean> {
+export async function listsEverySession(api: Pick<ApiKeysApi, 'me' | 'list'>): Promise<boolean> {
   try {
-    if (!(await api.offered())) return true;
     const me = await api.me();
     const above = me.inherits?.length ? await api.list() : [];
     return [me, ...(me.inherits ?? []).map((id) => above.find((k) => k.id === id))].every((k) => readsEverySession(k?.policy));

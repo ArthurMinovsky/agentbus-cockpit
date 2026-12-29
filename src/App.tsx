@@ -48,11 +48,10 @@ import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
-import { listsOf, StreamWish, useListFeed, useListRead } from './data/listEvents';
+import { listsOf, useListFeed, useListRead } from './data/listEvents';
 import { machineName, manyMachines } from './data/machines';
 import { agentHome } from './data/agentHome';
 import { useQueue } from './data/useJobs';
-import { useCommands } from './data/commands';
 import { addRun } from './data/shell';
 import { sessionAgent } from './data/sessionAgent';
 import { startsWithoutWorkspace } from './data/sessionStart';
@@ -89,7 +88,7 @@ function ownPageShown(page: string, d: DataSource): boolean {
   if (page === 'machines') return !!(d.readRunners || d.listRunners);
   if (page === 'agents') return !!d.listAgents;
   if (page === 'models') return !!(d.listSecrets && d.putSecret && d.removeSecret);
-  if (page === 'keys') return !!(d.takesKeyPolicy && d.listApiKeys && d.ownApiKey && d.createApiKey && d.updateApiKey && d.apiKeyMade && d.revokeApiKey && d.listKeySignIns && d.endKeySignIn);
+  if (page === 'keys') return !!(d.listApiKeys && d.ownApiKey && d.createApiKey && d.updateApiKey && d.apiKeyMade && d.revokeApiKey && d.listKeySignIns && d.endKeySignIn);
   if (page === 'automations') return !!d.automations;
   if (page === 'integrations' || page === 'packages') return !!d.integrations;
   if (page === 'tokens') return !!(d.integrations && d.listSecrets && d.putSecret && d.removeSecret);
@@ -133,26 +132,6 @@ const draftOf = (id: number, { draft: uid, req, title, workspace }: NonNullable<
 // The pending list of a draft, before it has a session.
 const draftKey = (id: number) => `draft-${id}`;
 
-// One yes-or-no the service's OpenAPI description answers (steer, the
-// session's agent, the agent's mode), read once per data source, and once more
-// each time again changes. A read that
-// fails, or a source that cannot ask, says no. Undefined until it answers.
-function useServiceSays(source: DataSource, ask: 'steers' | 'takesSessionAgent' | 'opensOwnWorkspace' | 'archiveRemoves' | 'saysMachine', again?: unknown): boolean | undefined {
-  const [yes, setYes] = useState<boolean | undefined>(source[ask] ? undefined : false);
-  useEffect(() => {
-    if (!source[ask]) return;
-    let live = true;
-    source[ask]!().then(
-      (v) => live && setYes(v),
-      () => live && setYes((v) => v ?? false)
-    );
-    return () => {
-      live = false;
-    };
-  }, [source, ask, again]);
-  return yes;
-}
-
 // How soon a queued turn's text is asked for again after a failed read.
 const QUEUED_TEXT_RETRY_MS = 2000;
 
@@ -163,10 +142,9 @@ export const LIST_REFRESH_MS = 500;
 // changed. Slower than the turns: it is the longest list.
 export const SESSIONS_POLL_MS = 5000;
 
-// How often a running turn of the shown session is read, to see it end, from
-// a service whose stream does not say when the lists change
-// (data/listEvents.ts). Also how soon a failed read of the turns is tried
-// again while one of them runs.
+// How often a running turn of the shown session is read, to see it end, while
+// no stream is connected to say so (data/listEvents.ts). Also how soon a failed
+// read of the turns is tried again while one of them runs.
 export const TURN_END_POLL_MS = 2000;
 
 // onSubscription says the turn event e ends ran on a subscription, as its
@@ -367,7 +345,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const [dataSource] = useState<DataSource>(
     () => propDataSource || new ReplayDataSource(rawSessionsJsonl)
   );
-  // Says when the turns, the ons and the sent messages changed,
+  // Says when the turns and the sent messages changed,
   // from the one stream (subscribe, below).
   // Off the cockpit (Apps, Models), and in a hidden tab, the app holds
   // no stream (useTabShown says why). The map keeps it: its nodes come and go with the
@@ -375,13 +353,10 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // API keys for what ends with a key.
   const pageShown = ownPageShown(page, dataSource);
   const tabShown = useTabShown();
-  const wish: StreamWish =
-    tabShown && (!pageShown || page === 'agents' || page === 'automations' || page === 'map') ? 'always' : tabShown && (page === 'machines' || page === 'keys') ? 'if-it-tells' : 'no';
-  const feed = useListFeed(dataSource, wish);
+  const streamOn = tabShown && (!pageShown || page === 'agents' || page === 'automations' || page === 'map' || page === 'machines' || page === 'keys');
+  const feed = useListFeed(streamOn);
   // The turn list, read again when the feed says so.
   const queueView = useQueue(queue, feed);
-  // The commands agents handed to AgentBus, found through their ons.
-  const commands = useCommands(queue, queueView?.ons);
   const refreshQueue = queueView?.refresh;
 
   // Every session from one snapshot, newest activity first. The Sessions
@@ -820,7 +795,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         const texts = await loadTexts(sessionId, list.turns);
         // A turn settling (running -> finished/failed/stopped) is discovered
         // through several paths -- a streamed event (turn.ended says its job
-        // ended), the end poll of an older service, or an events.dropped refresh.
+        // ended), the end poll while no stream is up, or an events.dropped refresh.
         // Whichever path re-read the list, bump the revision of each loaded
         // turn whose state changed, here at the one place the list is re-read,
         // so the Context tab follows every path and a settled turn
@@ -904,9 +879,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
 
   // A turn reads running until its job has ended, a moment after its run's
   // last event (run.ended). turn.ended says so, and reads the list again
-  // (changesTurns). With a service whose stream does not say when the lists
-  // change, each running turn of the shown session is read alone every
-  // TURN_END_POLL_MS, and the list once one has ended.
+  // (changesTurns). While no stream is up, each running turn of the shown
+  // session is read alone every TURN_END_POLL_MS, and the list once one has ended.
   const shownSession = shown?.session.id;
   const runningTurns = shown ? shown.session.turnsList.filter((t) => turnAtWork(t.state)).map((t) => t.id).join(',') : '';
   useEffect(() => {
@@ -1000,11 +974,10 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // the session list now and then, so the tab title can still count it.
   useHiddenTurnWatch(dataSource, !tabShown, allSessions);
   // Whether the live stream is up, for the AgentBus card's dot. Undefined
-  // before it first says, while the page on screen holds no stream (Apps,
-  // Models, and Machines on an older service), and for a source that does
-  // not stream: the card then shows the address and no dot.
+  // before it first says, while the page on screen holds no stream (Apps and
+  // Models), and for a source that does not stream: the card then shows the
+  // address and no dot.
   const [streamUp, setStreamUp] = useState<boolean | undefined>(undefined);
-  const streamOn = feed.stream;
   useEffect(() => {
     if (!dataSource.subscribe || !streamOn) return;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1180,7 +1153,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     [readSessions]
   );
   // API keys lists no sessions.
-  const sessionsPolled = !!dataSource.subscribe && wish !== 'no' && page !== 'keys' && feed.polled && !feed.up;
+  const sessionsPolled = !!dataSource.subscribe && page !== 'keys' && feed.polled;
   useListRead(feed, 'sessions', sessionsPolled ? pollSessions : undefined, SESSIONS_POLL_MS, false);
 
   // The agent "+ New" in Sessions starts on when none is picked: the saved
@@ -1419,11 +1392,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   }, [dataSource]);
   const keysApi = useMemo<ApiKeysApi | undefined>(() => {
     const d = dataSource;
-    if (!d.takesKeyPolicy || !d.listApiKeys || !d.ownApiKey || !d.createApiKey || !d.updateApiKey || !d.apiKeyMade || !d.revokeApiKey || !d.listKeySignIns || !d.endKeySignIn) return undefined;
-    // Costs only where the service sums them (GET /api/v0/costs).
-    const sums = d.takesCosts && d.listCosts ? d.takesCosts().catch(() => false) : Promise.resolve(false);
+    if (!d.listApiKeys || !d.ownApiKey || !d.createApiKey || !d.updateApiKey || !d.apiKeyMade || !d.revokeApiKey || !d.listKeySignIns || !d.endKeySignIn) return undefined;
     return {
-      offered: () => d.takesKeyPolicy!(),
       list: () => d.listApiKeys!(),
       me: () => d.ownApiKey!(),
       create: (req) => d.createApiKey!(req),
@@ -1432,34 +1402,11 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       revoke: (id) => d.revokeApiKey!(id),
       signIns: (id) => d.listKeySignIns!(id),
       endSignIn: (id, signIn) => d.endKeySignIn!(id, signIn),
-      costs: d.listCosts ? async (by, from) => ((await sums) ? d.listCosts!(by, from) : []) : undefined,
+      costs: d.listCosts && ((by, from) => d.listCosts!(by, from)),
     };
   }, [dataSource]);
-  // Whether this service's keys hold lines, and whether it has integrations and
-  // automations, by its own description. Until it says, their pages are in the nav.
-  const [kinds, setKinds] = useState<{ keys?: boolean; integrations?: boolean; automations?: boolean }>({});
-  useEffect(() => {
-    let active = true;
-    setKinds({});
-    keysApi?.offered().then(
-      (keys) => active && setKinds((o) => ({ ...o, keys })),
-      // It could not say: the page asks, and shows the API's words.
-      () => active && setKinds((o) => ({ ...o, keys: true })),
-    );
-    dataSource.integrations?.().then(
-      (i) => active && setKinds((o) => ({ ...o, integrations: !!i })),
-      () => undefined,
-    );
-    dataSource.automations?.().then(
-      (a) => active && setKinds((o) => ({ ...o, automations: !!a })),
-      () => undefined,
-    );
-    return () => {
-      active = false;
-    };
-  }, [dataSource, keysApi]);
   // The foot nav: the pages this source has.
-  const has = (p: Page) => p === 'cockpit' || (ownPageShown(p, dataSource) && !(p === 'keys' && kinds.keys === false) && !(p === 'automations' && kinds.automations === false) && !((p === 'integrations' || p === 'packages' || p === 'tokens') && kinds.integrations === false));
+  const has = (p: Page) => p === 'cockpit' || ownPageShown(p, dataSource);
   const go = (p: Page, hash = '') => (has(p) ? () => goPage(p, hash) : undefined);
   const nav: Nav = {
     cockpit: go('cockpit'),
@@ -1494,21 +1441,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   }, [dataSource]);
   // Which build the service is, read once: it is fixed for the life of the
   // process. A source without the route, or a read that fails, shows none.
-  // Whether it steers a message to a running turn (data/steer.ts) is read
-  // here too, from its OpenAPI description: the one place that knows what
-  // the service is. A read that fails says it does not.
-  const steers = useServiceSays(dataSource, 'steers');
-  // Whether a turn names its machine: an older service never does.
-  const saysMachine = useServiceSays(dataSource, 'saysMachine', streamUp);
-  // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
-  // from the same description. An older service refuses the field.
-  const takesAgent = useServiceSays(dataSource, 'takesSessionAgent');
-  // Whether POST /api/v0/sessions finds a Direct agent's workspace
-  // (data/sessionStart.ts); otherwise one is made first.
-  const ownWorkspace = useServiceSays(dataSource, 'opensOwnWorkspace') && !!dataSource.startSession;
-  // Whether an archive removes files (data/lifecycle.ts). Asked again when the
-  // stream comes back: the service may be another build.
-  const removes = useServiceSays(dataSource, 'archiveRemoves', streamUp);
   const [version, setVersion] = useState<VersionInfo | null>(null);
   useEffect(() => {
     if (!dataSource.getVersion) return;
@@ -1568,7 +1500,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     // draft -- and no session -- is ever made from a folder that cannot be
     // used. A listed folder goes by its reference; a typed path goes with the
     // machine picked, whose runner checks it.
-    const workspace = startsWithoutWorkspace(!!ownWorkspace, savedAgents?.find((a) => a.id === req.agent)) ? undefined : await dataSource.createWorkspace!(req);
+    const workspace = !!dataSource.startSession && startsWithoutWorkspace(savedAgents?.find((a) => a.id === req.agent)) ? undefined : await dataSource.createWorkspace!(req);
     if (req.machine) rememberMachine(req.machine);
     // Only now that the workspace exists do we make this the newest send and
     // open the draft. Bumping after the refusal above would have stranded any
@@ -1600,7 +1532,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     // first message is a "!" line that runs on shell.
     const run = launchDraft(
       d.workspace,
-      { ...d.req, agent: agent ?? d.req.agent, sessionAgent: takesAgent || !d.workspace ? d.req.agent : undefined, prompt, idempotency_key: key },
+      { ...d.req, agent: agent ?? d.req.agent, sessionAgent: d.req.agent, prompt, idempotency_key: key },
       d.title,
       gen
     );
@@ -1799,18 +1731,14 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const archiveSession = dataSource.archiveSession
     ? async (id: string, on: boolean) => {
         const click: ArchiveSaid = { key: Symbol(), sessions: on ? [id, ...goesWith(saved, id)] : [id], archived: on };
-        const takeBack = () => setArchiveSaid((said) => said.filter((s) => s.key !== click.key));
         setArchiveSaid((said) => [...said, click]);
         try {
-          const r = await dataSource.archiveSession!(id, on);
-          if (r === 'ok') {
-            const settled = listReads.current;
-            setArchiveSaid((said) => said.map((s) => (s.key === click.key ? { ...s, settled } : s)));
-            setListKey((k) => k + 1);
-          } else takeBack();
-          return r;
+          await dataSource.archiveSession!(id, on);
+          const settled = listReads.current;
+          setArchiveSaid((said) => said.map((s) => (s.key === click.key ? { ...s, settled } : s)));
+          setListKey((k) => k + 1);
         } catch (err) {
-          takeBack();
+          setArchiveSaid((said) => said.filter((s) => s.key !== click.key));
           throw err;
         }
       }
@@ -2013,7 +1941,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   // The archive note at the end of an archived session, read for the one picked.
   const selectedRow = selectedSessionId === null ? undefined : allSessions?.find((s) => s.id === selectedSessionId);
   const selectedArchived = !!selectedRow && !!withSaid([selectedRow], settledSaid)[0].archived;
-  const archive = useArchive(dataSource, removes && selectedArchived ? selectedSessionId : null, shownId === selectedSessionId ? null : shownId, `${archiveRev}/${reloadKey}`);
+  const archive = useArchive(dataSource, selectedArchived ? selectedSessionId : null, shownId === selectedSessionId ? null : shownId, `${archiveRev}/${reloadKey}`);
   const archiveRead = archive(selectedSessionId);
   // Whether all that draws the picked session whole is read: what the page
   // reads once, for the first one drawn (the agents and their sign-in, the
@@ -2025,12 +1953,10 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     (!dataSource.listSecrets || secrets !== undefined || secretsFailed) &&
     (runners.runners !== undefined || runners.error !== null) &&
     (!queueView || !!queueView.read) &&
-    (!dataSource.getCommands || settingsMade !== null) &&
-    steers !== undefined;
+    (!dataSource.getCommands || settingsMade !== null);
   const ownRead =
     queuedTold &&
-    !commands?.reading(selectedSessionId ?? '') &&
-    (!selectedArchived || removes === false || !dataSource.getArchiveEvents || archiveRead.facts !== undefined || archiveRead.error !== undefined) &&
+    (!selectedArchived || !dataSource.getArchiveEvents || archiveRead.facts !== undefined || archiveRead.error !== undefined) &&
     (!dataSource.getCommands || !mayHoldCommands || commandsBySession[selectedSessionId ?? ''] !== undefined);
   // One on screen already is only brought up to date, and one started from a
   // draft takes the draft's place.
@@ -2307,7 +2233,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         {...foot}
         api={keysApi!}
         feed={feed}
-        offered={kinds.keys}
         drafts={lineDrafts.current}
         agents={(id) => savedAgents?.find((a) => a.id === id)?.name}
         onOpenTurn={(id) => {
@@ -2325,7 +2250,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         {...foot}
         source={dataSource}
         agents={savedAgents}
-        keys={kinds.keys}
         feed={feed}
         titleOf={titleOf}
         onOpenSession={(id) => {
@@ -2361,7 +2285,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
                 actions: runnerActions,
                 setTurnsAtOnce: dataSource.setTurnsAtOnce ? (id, n) => dataSource.setTurnsAtOnce!(id, n) : undefined,
                 folders,
-                queue: queueView ? { turns: queueView.turns, error: queueView.error, titleOf, saysMachine } : undefined,
+                queue: queueView ? { turns: queueView.turns, error: queueView.error, titleOf } : undefined,
               }
             : undefined
         }
@@ -2479,7 +2403,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           archived={sessionView.archived}
           open={sessionView.open}
           onSend={sendMessage}
-          steers={steers}
           getMessage={getMessage}
           feed={feed}
           sessionOf={sessionOf}
@@ -2512,16 +2435,13 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           state={shownRow?.state}
           replyFacts={replyFacts}
           waits={runningAsks(tree, sessionView.id)}
-          agentCommands={commands?.ofSession(sessionView.id)}
-          onStopCommand={commands?.stop}
           onStopAsked={cancelQueued}
           onOpenSession={openSession}
           onRename={renameSession}
           onArchiveSession={archiveSession}
           goesWith={shownGoesWith}
           listsEvery={keysApi && (() => listsEverySession(keysApi))}
-          archive={removes ? archive(sessionView.id) : undefined}
-          archiveRemoves={dataSource.archiveRemoves ? () => dataSource.archiveRemoves!() : undefined}
+          archive={archive(sessionView.id)}
           machineName={nameOfMachine}
           onExport={exportSession}
           hidden={columns.narrow && columns.column !== 'convo'}

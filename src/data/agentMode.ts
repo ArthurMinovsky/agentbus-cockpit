@@ -1,6 +1,6 @@
 // An agent's mode: where its edits land, in the person's folder (Direct) or in
 // a copy (Copy). What it may do is its key's lines' to say (data/apiKeys.ts).
-import { AgentBox, modeOf, SavedAgent, WorkspaceMode } from '../types';
+import { AgentBox, SavedAgent, WorkspaceMode } from '../types';
 
 // Each mode's name on screen.
 export const MODE_WORD: Record<WorkspaceMode, string> = { direct: 'Direct', copy: 'Copy' };
@@ -16,4 +16,4 @@ export const BOX_WORD: Record<AgentBox, string> = { asker: 'As whoever asks it',
 export const DEFAULT_AGENT_MODE: WorkspaceMode = 'direct';
 
 // The mode a saved agent names, if it names one.
-export const agentMode = (a: Pick<SavedAgent, 'mode'> | undefined): WorkspaceMode | undefined => (a?.mode ? modeOf(a) : undefined);
+export const agentMode = (a: Pick<SavedAgent, 'mode'> | undefined): WorkspaceMode | undefined => a?.mode || undefined;

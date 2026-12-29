@@ -24,10 +24,9 @@ const OLD_LINES = [{ action: 'permissions' }, { action: 'applyWorkspace' }];
 // A package that lists no lines.
 const BARE_PKG: AgentPackage = { ...PKG, needs: undefined };
 
-function keys(own: Partial<ApiKey> = {}, offered = true) {
+function keys(own: Partial<ApiKey> = {}) {
   const held = { ...OWN, ...own };
   return {
-    offered: async () => offered,
     list: vi.fn(async (): Promise<ApiKey[]> => [ROOT, held]),
     me: async () => ROOT,
     create: vi.fn(),
@@ -192,11 +191,6 @@ describe("a new agent's key", () => {
     await f.save();
     expect(f.create).not.toHaveBeenCalled();
     expect(f.foot('.form-error')).toBe('This is not JSON yet.');
-  });
-
-  it('shows no key where the keys hold no lines', async () => {
-    const f = await form(keys({}, false), WRITER);
-    expect(f.c.querySelector('.agent-key')).toBeNull();
   });
 });
 

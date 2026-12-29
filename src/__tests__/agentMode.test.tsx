@@ -58,15 +58,15 @@ describe('the agent form asks for no mode', () => {
     expect(createAgent.mock.calls[0][0].mode).toBe('direct');
   });
 
-  // Sandbox is a mode before 0.7.4: a copy.
-  it.each([['copy', 'copy'], ['direct', 'direct'], ['sandbox', 'copy'], [undefined, 'direct']])("one from a package is sent with the package's own: %s", async (mode, want) => {
+  // A word that is no mode goes as it is, and the service refuses it.
+  it.each([['copy', 'copy'], ['direct', 'direct'], ['sandbox', 'sandbox'], [undefined, 'direct']])("one from a package is sent with the package's own: %s", async (mode, want) => {
     const createAgent = vi.fn(async (f: AgentCreate) => ({ ...f, id: 'ag_new' }) as SavedAgent);
     await dialog({ createAgent, pkg: PACKAGE(mode) });
     await flush();
     await choose(document, 'from', 'package:worker');
     await flush();
     noMode();
-    expect(!!document.querySelector('.agent-form [name="box"]')).toBe(want === 'direct');
+    expect(!!document.querySelector('.agent-form [name="box"]')).toBe(want !== 'copy');
     await submit();
     expect(createAgent.mock.calls[0][0]).toMatchObject({ from: { package: 'worker' }, mode: want });
   });

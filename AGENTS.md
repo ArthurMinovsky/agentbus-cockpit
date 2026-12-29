@@ -52,9 +52,8 @@ with no console errors. Open it in a browser and look before saying it works.
   entered.
 - **One API, one address, one token.** The turn queue comes from the same agentbus API
   as sessions (`src/data/jobs.ts`). Every action is on a turn: start and stop. Its
-  contract is the same OpenAPI description. The cockpit probes `GET /api/v0/turns`; a 404 there
-  means no queue. Reviewing a turn is no longer a cockpit action: a person asks an agent in chat
-  to review instead.
+  contract is the same OpenAPI description. Reviewing a turn is no longer a cockpit action: a
+  person asks an agent in chat to review instead.
 
 ## Conventions
 

@@ -24,7 +24,6 @@ afterEach(() => unmountAll());
 async function form(edit: Partial<SavedAgent> = {}, policy: KeyPolicy | undefined = {}, failKey = 0, failAgent = 0, unlisted = false) {
   const at = { agent: { ...UPGRADED, ...edit } as SavedAgent, key: { id: ID, name: 'codex', policy, version: 1, made_by: ROOT.id, inherits: [ROOT.id] } as ApiKey, puts: [] as AgentFields[], lines: [] as KeyPolicy[], closed: false };
   const keys = {
-    offered: async () => true,
     list: async () => {
       if (unlisted) throw new Error('no answer');
       return [ROOT, { ...at.key }];

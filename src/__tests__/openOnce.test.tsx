@@ -153,7 +153,7 @@ class NoneNear {
 }
 
 const LONG_ONE = `long | 50 turns, 21 with text | agent Builder ! | Send`;
-const BUSY = expect.stringMatching(/^busy \| 3 turns, 3 with text \| agent Builder ! \| queued: message busy-4 \| live: waiting on the model.* \| Queue$/);
+const BUSY = expect.stringMatching(/^busy \| 3 turns, 3 with text \| agent Builder ! \| queued: message busy-4 \| live: waiting on the model.* \| Send$/);
 const OLD = 'old | 2 turns, 2 with text | agent Builder ! | archive note | Send';
 const marked = (c: HTMLElement) => (c.querySelector('#sessions .sess.on') as HTMLElement | null)?.dataset.session;
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -251,7 +251,7 @@ describe('a session is drawn once as it opens', () => {
 
   // Reads that never answer, one at a time. The first drawing waits for them
   // until the limit.
-  it.each(['agents', 'secrets', 'runners', 'ons', 'openapi.json', 'settings', 'turns'])('GET %s hanging: the session is drawn at the limit', async (path) => {
+  it.each(['agents', 'secrets', 'runners', 'settings', 'turns'])('GET %s hanging: the session is drawn at the limit', async (path) => {
     const g = gate((p, q) => p === `/api/v0/${path}` && !q.get('session'));
     const { c, seen } = await open(undefined, g.lag);
     expect(seen).toEqual(['Loading']);
@@ -309,25 +309,6 @@ describe('a session is drawn once as it opens', () => {
     expect(await drawings(c, () => pick(c, 'old'))).toEqual([]);
     expect(await drawings(c, () => pass(SLOW_OPEN_MS))).toEqual(['Loading']);
     expect(await drawings(c, g.letGo)).toEqual([OLD.replace(' | archive note', '')]);
-  });
-
-  it('a new command on another session holds nothing up', async () => {
-    const svc = openService();
-    const get = svc.get;
-    let asked = false;
-    svc.get = (p, q) => (asked && p === '/api/v0/ons' ? [200, { ons: [{ id: 'on_1', event: 'turn.ended', turn: 'c_1', session: 'old' }] }] : get(p, q));
-    const never = new Promise<void>(() => {});
-    const g = gate(turnsOf('long'));
-    const { c, push, reads } = await open(svc, (p, q) => (p === '/api/v0/commands/c_1' ? never : g.lag(p, q)));
-    asked = true;
-    const seen = await drawings(c, async () => {
-      await pick(c, 'long');
-      await push({ kind: 'on.registered', session: 'old' });
-      await pass(SLOW_OPEN_MS - 1);
-      await g.letGo();
-    });
-    expect(reads).toContain('commands/c_1');
-    expect(seen).toEqual([LONG_ONE]);
   });
 
   it('the session on screen being read again does not cut short the wait for the next', async () => {

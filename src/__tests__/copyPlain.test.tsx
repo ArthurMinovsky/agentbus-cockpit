@@ -57,7 +57,7 @@ describe('a Copy agent', () => {
   });
 
   it('makes no workspace first, so the service refuses the session itself; only an agent with no mode does', () => {
-    const goes = (mode?: SavedAgent['mode']) => startsWithoutWorkspace(true, { ...CHIEF, mode });
+    const goes = (mode?: SavedAgent['mode']) => startsWithoutWorkspace({ ...CHIEF, mode });
     expect([goes('copy'), goes('direct'), goes(''), goes(undefined)]).toEqual([true, true, false, false]);
   });
 });

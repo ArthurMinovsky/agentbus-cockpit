@@ -38,8 +38,8 @@ interface NewSessionDialogProps {
   // The whole path of a folder, by reference, where a session names it.
   folderPaths?: ReadonlyMap<string, string>;
   // The machines, one runner each (GET /api/v0/runners). A session runs on
-  // the machine picked, in a folder on it. Empty or absent: a service that
-  // names no machine, where the folder is a path on the one AgentBus runs on.
+  // the machine picked, in a folder on it. Empty or absent: none is known,
+  // and the folder is a path on the one AgentBus runs on.
   // null: not read yet.
   machines?: RunnerInfo[] | null;
   // Why the machines, not read yet, could not be: the API's words. Whose a
@@ -72,7 +72,7 @@ export function folderRefusal(message: string): string | null {
   if (/existing directory|no such file|does not exist/i.test(message)) return 'That folder does not exist.';
   if (/machine is offline|machine .* is offline|no machine is online/i.test(message))
     return 'That machine is offline. Run `agentbus runner` on it, or pick another machine.';
-  if (/has no folders of its own|folder_ref|connector is not connected|machines are online/i.test(message))
+  if (/has no folders of its own|folder_ref|machines are online/i.test(message))
     return 'This service cannot use that folder. Pick one the field lists.';
   return null;
 }
@@ -103,7 +103,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
 }) => {
   const noMachines = !machineList && !!machinesError;
   const allFolders = (!noMachines && folderList) || [];
-  const machines = machineList ?? [];
+  const usable = machineList ?? [];
   // What is known as it opens: the agents, with the harnesses where they are read.
   const [known] = useState(() => (savedAgents && (harnessList !== undefined || !loadHarnesses) ? savedAgents : null));
   const [agents, setAgents] = useState<SavedAgent[] | null>(known);
@@ -112,24 +112,21 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
   const [knownHarnesses] = useState(harnesses);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [agent, setAgent] = useState(() => (known ? usualAgent(known, harnessList, initialAgent ?? '') : (initialAgent ?? '')));
-  // The machines a session can start on: each runner that reports its
-  // machine. A connector from before 0.5 takes no work.
-  const usable = machines.filter((m) => m.role !== 'connector' && !!m.machine);
   const byMachine = usable.length > 0;
   // The machine: the one used last while it is online, else the first online
   // one. Picked once, when the list first has one, unless the person chose.
   const firstMachine = (list: RunnerInfo[]) => {
     const on = list.filter((m) => m.online);
     const last = lastMachine();
-    return (on.find((m) => m.machine === last) ?? on[0])?.machine ?? '';
+    return (on.find((m) => m.id === last) ?? on[0])?.id ?? '';
   };
   const [machineSet, setMachine] = useState('');
   // Known in the render that first has the machines, so no list is drawn for none.
   const machine = machineSet || firstMachine(usable);
   useEffect(() => setMachine(machine), [machine]);
-  const picked = usable.find((m) => m.machine === machine);
-  // The folders of the machine picked, the one used last first; all of them on
-  // a service that names no machine.
+  const picked = usable.find((m) => m.id === machine);
+  // The folders of the machine picked, the one used last first; all of them
+  // where no machine is known.
   const folders = foldersToOffer(byMachine ? allFolders.filter((f) => f.machine === machine) : allFolders);
   // Before both are read, any list would be another one a moment later. An empty
   // one waits for a read on its way.
@@ -303,7 +300,7 @@ export const NewSessionDialog: React.FC<NewSessionDialogProps> = ({
               placeholder={byMachine ? 'Pick a machine' : LOADING}
               disabled={!byMachine}
               options={usable.map((m) => ({
-                value: m.machine!,
+                value: m.id,
                 label: m.name,
                 hint: m.online ? undefined : 'offline',
                 disabled: !m.online,

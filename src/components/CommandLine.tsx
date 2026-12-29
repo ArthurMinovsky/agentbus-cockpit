@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ApiCommand } from '../data/jobs';
-import { commandEnd, commandEnded, shortLine } from '../data/commands';
+import { commandEnd, commandEnded, CommandView, shortLine } from '../data/commands';
 import { formatElapsed } from '../data/liveStatus';
 import { programOf } from '../data/program';
 import { Button } from './Controls';
@@ -18,11 +17,10 @@ export const COMMAND_ENDED = 'It had already ended.';
 // The running time counts from when it was asked: the API gives no start time.
 const SINCE_ASKED = 'Since it was asked. The API gives no start time, so a wait in the queue counts too.';
 
-// A command an agent handed to AgentBus (run_command), in the chat of the
-// session that asked: the line, shortened (whole on hover), then while it runs
+// A command, a turn of the shell agent, in its session's chat: the line, shortened (whole on hover), then while it runs
 // how long, and Stop; once it ended, how it ended, and the end of its output,
 // folded.
-export const CommandLine: React.FC<{ c: ApiCommand; onStop?: (id: string) => Promise<'stopping' | 'not-running'> }> = ({ c, onStop }) => {
+export const CommandLine: React.FC<{ c: CommandView; onStop?: (id: string) => Promise<'stopping' | 'not-running'> }> = ({ c, onStop }) => {
   const ended = commandEnded(c);
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState(false);

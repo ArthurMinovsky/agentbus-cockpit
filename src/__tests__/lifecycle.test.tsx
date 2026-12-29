@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 // The session lifecycle of 0.7.2: an archive removes the session's files, so it
 // asks once; the archived session says what went and why; a message brings it
-// back; a removed agent's own home goes too. On an older
-// service all of it is as it was (archive.test.tsx).
+// back; a removed agent's own home goes too.
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AgentsColumn } from '../components/AgentsColumn';
 import { archiveLine } from '../components/ConvoColumn';
-import { archiveFacts, archiveReason, archiveRemoves, diskSize } from '../data/lifecycle';
+import { archiveFacts, archiveReason, diskSize } from '../data/lifecycle';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { CockpitEvent, DataSource, RunnerInfo, SavedAgent, SessionSummary } from '../types';
 import { click, ev, flush, liveReplay, render, until } from './helpers';
@@ -35,7 +34,6 @@ async function open(opts: { events?: CockpitEvent[]; row?: Partial<SessionSummar
   let stored: boolean | undefined;
   const archiveSession = vi.fn(async (_id: string, on: boolean) => {
     stored = on || undefined;
-    return 'ok' as const;
   });
   const getArchiveEvents = vi.fn(async (_id: string) => events);
   const base = liveReplay(finished);
@@ -44,7 +42,6 @@ async function open(opts: { events?: CockpitEvent[]; row?: Partial<SessionSummar
     getSessions: rows,
     archiveSession,
     getArchiveEvents,
-    archiveRemoves: async () => true,
     ...opts.extra,
   });
   // liveReplay's snapshot is the recorded one: hand over the rows above.
@@ -80,7 +77,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Archive, where it removes files', () => {
+describe('Archive', () => {
   it('says what goes and how it comes back, and asks once before it runs', async () => {
     const s = await open();
     await click(s.btn());
@@ -121,28 +118,6 @@ describe('Archive, where it removes files', () => {
     await click(s.btn());
     await flush();
     expect(s.ask()!.querySelector('.nd-note')!.textContent).toBe(archiveLine('direct'));
-    s.r.unmount();
-  });
-
-  it('when it is not known what an archive does, nothing is archived and the error shows', async () => {
-    const s = await open({ extra: { archiveRemoves: async () => Promise.reject(new Error('the store could not be read')) } });
-    await click(s.btn());
-    await flush();
-    expect(s.archiveSession).not.toHaveBeenCalled();
-    expect(s.c.querySelector('#c-head .c-act-error')!.textContent).toBe('the store could not be read');
-    s.r.unmount();
-  });
-
-  it('on an older service it is a direct toggle with the old words, and reads no archive events', async () => {
-    const s = await open({ extra: { archiveRemoves: async () => false } });
-    expect(s.btn().title).toBe('Hide this session from the list (nothing is removed)');
-    await click(s.btn());
-    await flush();
-    expect(s.ask()).toBeNull();
-    expect(s.archiveSession.mock.calls).toEqual([['c1', true]]);
-    expect(s.btn().title).toBe('Show this session in the list again');
-    expect(s.note()).toBeNull();
-    expect(s.getArchiveEvents).not.toHaveBeenCalled();
     s.r.unmount();
   });
 });
@@ -259,46 +234,20 @@ describe('the archive facts', () => {
   });
 });
 
-describe('what the service says', () => {
-  const describing = (kinds: string[]) => ({ components: { schemas: { EventFields: { properties: { kind: { anyOf: [{ enum: kinds }, { type: 'string' }] } } } } } });
-
-  it('an archive removes files only where the description lists files.removed', () => {
-    expect(archiveRemoves(describing(['session.archived', 'files.removed']))).toBe(true);
-    expect(archiveRemoves(describing(['session.archived']))).toBe(false);
-    expect(archiveRemoves(undefined)).toBe(false);
-  });
-
-  function service(state: { build: string; kinds?: string[]; status?: number }) {
+describe('what is asked of the service', () => {
+  function service() {
     const urls: string[] = [];
     const bodies: unknown[] = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       urls.push(url.replace('http://svc/api/v0', ''));
       if (init?.body) bodies.push(JSON.parse(String(init.body)));
-      const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
-      if (url.endsWith('/version')) return json({ version: state.build });
-      if (url.endsWith('/openapi.json')) return state.kinds ? json(describing(state.kinds)) : json({ error: 'no' }, state.status ?? 404);
-      if (url.includes('/events?')) return json({ store: 'st', events: [archived()], next_after: null });
-      return json({});
+      return new Response(JSON.stringify(url.includes('/events?') ? { store: 'st', events: [archived()], next_after: null } : {}));
     });
     return { urls, bodies, src: new LiveDataSource({ baseUrl: 'http://svc' }) };
   }
 
-  it('is asked again once another build answers', async () => {
-    const state = { build: 'a', kinds: ['session.archived'] };
-    const { src } = service(state);
-    expect(await src.archiveRemoves()).toBe(false);
-    state.build = 'b';
-    state.kinds = ['session.archived', 'files.removed'];
-    expect(await src.archiveRemoves()).toBe(true);
-  });
-
-  it('a service with no description is an older one; a failed read is not an answer', async () => {
-    expect(await service({ build: 'a' }).src.archiveRemoves()).toBe(false);
-    await expect(service({ build: 'a', status: 500 }).src.archiveRemoves()).rejects.toThrow();
-  });
-
   it('reads the two kinds only, and archives with archived, never the retired closed', async () => {
-    const { src, urls, bodies } = service({ build: 'a' });
+    const { src, urls, bodies } = service();
     expect(await src.getArchiveEvents('c1')).toHaveLength(1);
     expect(urls[0]).toBe('/sessions/c1/events?kind=session.archived%2Cfiles.removed&limit=1000');
     await src.archiveSession('c1', true);

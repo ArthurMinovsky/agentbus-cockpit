@@ -37,7 +37,7 @@ it('keeps a full turn reply visible when its events carry no reply text', async 
   ];
   const source: DataSource = {
     getSessions: async () => [row('s1')],
-    getTurns: async () => ({ turns: [{ id: 'T1', sessionId: 's1', turnNumber: 1, startedAt: events[0].time, prompt: '', state: 'finished', usage: null, costUsd: null, costComplete: true }] }),
+    getTurns: async () => ({ turns: [{ id: 'T1', sessionId: 's1', turnNumber: 1, startedAt: events[0].time, prompt: '', state: 'completed', usage: null, costUsd: null, costComplete: true }] }),
     getTurn: async () => turnDetail(events),
     getTurnText: async () => ({ prompt: 'The whole prompt', reply: 'The whole reply from the single turn' }),
   } as unknown as DataSource;

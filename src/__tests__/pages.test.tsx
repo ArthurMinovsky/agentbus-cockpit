@@ -30,7 +30,7 @@ const runners: RunnerInfo[] = [
       { name: 'codex', found: false },
     ],
   },
-  { id: 'run_b', name: 'mac', role: 'connector', online: true, last_seen: new Date().toISOString(), labels: [], harnesses: [] },
+  { id: 'run_b', name: 'mac', role: 'runner', online: true, last_seen: new Date().toISOString(), labels: [], harnesses: [] },
   { id: 'run_c', name: 'box', role: 'runner', online: false, last_seen: new Date(Date.now() - 3 * 60_000).toISOString(), labels: [], harnesses: [] },
 ];
 
@@ -79,7 +79,6 @@ describe('the machines on the Machines tab', () => {
     expect(rows[0].textContent).not.toContain('online');
     expect(rows[0].textContent).toContain('Claude Code');
     expect(rows[0].textContent).not.toContain('Codex');
-    expect(rows[1].textContent).toContain('connector');
     expect(rows[2].querySelector('[data-state="offline"]')!.getAttribute('aria-label')).toBe('Offline, last seen 3 min ago');
     r.unmount();
   });
@@ -224,11 +223,10 @@ describe('the picked machine', () => {
     expect(t).not.toMatch(/overlay|copied/i);
     expect(t).toContain('darwin arm64');
     expect(t).toContain('gpu');
-    // A connector has no CLIs; an offline machine says when it was last seen.
+    // One that reported no CLIs shows none; an offline one says when it was last seen.
     await click(r.container.querySelector('[data-runner="run_b"] .row-name'));
-    expect(side().querySelector('.colhead')!.textContent).toBe('macconnector');
+    expect(side().querySelector('.colhead')!.textContent).toBe('macmachine');
     expect(side().querySelector('.rn-harnesses')).toBeNull();
-    expect(side().textContent).toContain('takes no work.');
     await click(r.container.querySelector('[data-runner="run_c"]'));
     expect(side().textContent).toContain('offline');
     expect(side().textContent).toContain('last seen 3 min ago');
@@ -242,7 +240,7 @@ describe('the picked machine', () => {
       { ref: 'fld_0000000000000003', name: 'elsewhere', machine: 'con_0000000000000009', method: 'overlay', missing: false },
       { ref: 'fld_0000000000000004', name: 'gone', machine: 'con_8a7b6c5d4e3f2a10', method: 'clone', fallback: 'copy', used: new Date(Date.now() - 5 * 60_000).toISOString(), missing: true },
     ];
-    const r = await render(<MachinesView runners={[{ ...full, machine: 'con_8a7b6c5d4e3f2a10' }]} error={null} folders={folders} />);
+    const r = await render(<MachinesView runners={[{ ...full, id: 'con_8a7b6c5d4e3f2a10' }]} error={null} folders={folders} />);
     expect([...r.container.querySelectorAll('.rn-folders thead th')].map((x) => x.textContent)).toEqual(['Folder', 'Last used']);
     const rows = [...r.container.querySelectorAll('.rn-folders tbody tr')];
     expect(rows.map((x) => x.getAttribute('data-folder'))).toEqual(['fld_0000000000000001', 'fld_0000000000000002', 'fld_0000000000000004']);
@@ -280,7 +278,7 @@ describe('the picked machine', () => {
   });
 
   it('shows the machine a session names, with no boilerplate about what a runner is', async () => {
-    const r = await render(<MachinesView runners={[{ ...full, machine: 'con_8a7b6c5d4e3f2a10' }]} error={null} />);
+    const r = await render(<MachinesView runners={[{ ...full, id: 'con_8a7b6c5d4e3f2a10' }]} error={null} />);
     const machine = factsOf(r.container.querySelector('.pg-side')!).get('Machine')!;
     expect(machine.textContent).toBe('con_8a7b6c5d4e3f2a10');
     expect(r.container.textContent).not.toContain('One runner per machine.');
@@ -423,10 +421,9 @@ describe('the Machines page in the app', () => {
     await flush();
     await flush();
     onMachinesPage(r);
-    // Each machine that runs turns has its box on its own row; a connector has none.
+    // Each machine has its box on its own row.
     expect(r.container.querySelector('[data-runner="run_a"] input[aria-label="Turns at once on mac"]')).not.toBeNull();
     expect(r.container.querySelector('[data-runner="run_c"] input[aria-label="Turns at once on box"]')).not.toBeNull();
-    expect(r.container.querySelector('[data-runner="run_b"] input')).toBeNull();
     // No machine is picked until a click on one; then it is beside the list.
     expect(r.container.querySelector('.pg-side')).toBeNull();
     await click(r.container.querySelector('[data-runner="run_a"]'));

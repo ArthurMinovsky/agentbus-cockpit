@@ -114,7 +114,6 @@ describe('logins in an agent’s own home', () => {
       machine('old'),
       machine('stale', [{ ...home, reason: 'stale', own: true, line: 'expired' }]),
       machine('new', [{ ...home, login: 'unknown', own: true, line: 'unverified' }]),
-      { ...machine('before'), role: 'connector' },
     ]));
     expect(rows().map((r) => r.cells[0].textContent)).toEqual(['mac', 'box', 'old', 'stale', 'new']);
     expect(rows().map((r) => r.cells[1].firstElementChild?.textContent)).toEqual(['no', 'yes', 'unknown', 'unknown', 'unknown']);
@@ -315,7 +314,6 @@ describe('logins in an agent’s own home', () => {
     const { source, push } = liveReplay([], {
       listAgents: async () => [agent],
       readRunners: () => api.readRunners(),
-      tellsLists: async () => ({ lists: true, machines: true }),
     });
     const subscribe = source.subscribe!;
     source.subscribe = (event, snapshot, state) => {

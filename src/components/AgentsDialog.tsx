@@ -7,7 +7,7 @@ import { KeyLinks, Loading, Notice, WithCode } from "./Notice";
 import { accessHelp, accessLabel, AGENT_HELP, harnessName, IN_FOLDER, KEPT, NO_BOX, PRODUCT } from "../words";
 import { agentMode, BOX_WORD, DEFAULT_AGENT_MODE } from "../data/agentMode";
 import { agentHome, DEFAULT_AGENT_HOME, HOME_WORD } from "../data/agentHome";
-import { AccessOption, AgentBox, AgentFields, AgentHome, Harness, ModelList, modeOf, RunnerInfo, SavedAgent, SecretStatus } from "../types";
+import { AccessOption, AgentBox, AgentFields, AgentHome, Harness, ModelList, RunnerInfo, SavedAgent, SecretStatus, WorkspaceMode } from "../types";
 import { Status } from "./Icons";
 import { MODEL_KEYS, modelKeyLabel, modelSecret } from "../data/modelKeys";
 import { CHANGED_ELSEWHERE, SecretField, SecretSave } from "./SecretField";
@@ -64,7 +64,7 @@ interface AgentsDialogProps {
   loadPackages?: () => Promise<PackageSummary[]>;
   readPackage?: (name: string) => Promise<AgentPackage>;
   // AgentBus's own keys: the agent's key's lines and what it inherits.
-  // Absent: a service whose keys hold no lines.
+  // Absent: from a source without them.
   keys?: ApiKeysApi;
 }
 
@@ -195,7 +195,7 @@ function freshForm(harnesses: Harness[]): FormState {
 // The mode a new agent is sent with: its package's own, else Direct.
 const newMode = (p: AgentPackage | null): BoxAt["mode"] => {
   const mode = p && given(p, "mode");
-  return mode ? modeOf({ mode }) : DEFAULT_AGENT_MODE;
+  return mode ? (mode as WorkspaceMode) : DEFAULT_AGENT_MODE;
 };
 
 // The box and the mode a saved agent has. It may have no mode: it works in its
@@ -448,7 +448,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   // What the person did changes the key's lines, so it takes a key that was read.
   const boxChanged = boxChange(base.at, now) !== undefined;
   const needsKey = !!edit?.key_id && !!keys && (anySet(set) || boxChanged);
-  const keyWaits = needsKey && key.offered !== false && !key.read && !key.error;
+  const keyWaits = needsKey && !key.read && !key.error;
 
   // The harnesses a package that leaves its harness open takes. One that names a
   // harness which works here has no choice of it.
@@ -518,7 +518,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       setError(lines.why);
       return;
     }
-    if (needsKey && !key.k?.policy && key.offered && !form.unread) {
+    if (needsKey && !key.k?.policy && !form.unread) {
       setError(key.k ? policyWords(undefined).join(" ") : (key.error ?? notListed(edit!.key_id!)));
       return;
     }

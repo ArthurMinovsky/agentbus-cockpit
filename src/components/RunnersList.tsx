@@ -2,10 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { ListFeed, ListName, useListRead } from '../data/listEvents';
 import { PendingMachine, RunnerInfo, RunnersRead } from '../types';
 
-// How often the list is read from a service whose stream does not say when it
-// changes (data/listEvents.ts), or while that stream is down; and how often
-// while the Machines page is shown, so a machine that runs agentbus join
-// shows up while the person waits to approve it.
+// How often the list is read while the stream that says it changed is down
+// (data/listEvents.ts); and how often while the Machines page is shown, so a
+// machine that runs agentbus join shows up while the person waits to approve it.
 export const RUNNERS_POLL_MS = 30_000;
 export const RUNNERS_PAGE_POLL_MS = 3_000;
 // How often it is read while events say the rest. The service writes no event
@@ -20,8 +19,8 @@ export const RUNNERS_SLOW_MS = 60_000;
 const LISTS: readonly ListName[] = ['runners'];
 const PAGE_LISTS: readonly ListName[] = ['runners', 'busy'];
 
-// What useRunners holds: undefined before the first read, null when the
-// service has no such route, else the list; the machines waiting for
+// What useRunners holds: undefined before the first read, null from a source
+// with no such route, else the list; the machines waiting for
 // approval; the last read's error; and a read now, after a decision.
 export interface RunnersState {
   runners: RunnerInfo[] | null | undefined;
@@ -60,15 +59,10 @@ export function useRunners(load?: () => Promise<RunnerInfo[] | RunnersRead | nul
       }),
     [load]
   );
-  const says = !!feed?.machines;
   const refresh = page || watchHomes;
   const slow = !!feed?.stream && (refresh || !!runners?.some((r) => !r.online));
-  // The Machines page needs more of the service than the other lists do: with
-  // one that does not say when a machine asks to join, this list alone is
-  // polled there.
-  const pageFeed = useMemo(() => (feed && page && feed.stream && !says ? { ...feed, polled: true } : feed), [feed, page, says]);
   const reload = useListRead(
-    pageFeed,
+    feed,
     page ? PAGE_LISTS : LISTS,
     read,
     page ? RUNNERS_PAGE_POLL_MS : RUNNERS_POLL_MS,

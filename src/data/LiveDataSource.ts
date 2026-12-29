@@ -1,16 +1,13 @@
-import { messageOf, MessageState, sentOf, STEER_API, takesSteer } from './steer';
-import { tellsLists, tellsMachines, Told } from './listEvents';
-import { ARCHIVE_KINDS, archiveRemoves } from './lifecycle';
-import { saysMachine } from './machines';
-import { sessionAgentBody, takesSessionAgent } from './sessionAgent';
-import { type AutomationsApi, automationsApi, hasAutomations } from './automations';
-import { type Ask, hasIntegrations, IntegrationsApi, integrationsApi } from './integrations';
-import { ApiKey, apiKeysOf, CostRow, KeyMade, KeyPolicy, KeyRequest, KeySignIn, MadeKey, takesCosts, takesKeyPolicy } from './apiKeys';
+import { messageOf, MessageState, sentOf, STEER_API } from './steer';
+import { ARCHIVE_KINDS } from './lifecycle';
+import { sessionAgentBody } from './sessionAgent';
+import { type AutomationsApi, automationsApi } from './automations';
+import { type Ask, IntegrationsApi, integrationsApi } from './integrations';
+import { ApiKey, apiKeysOf, CostRow, KeyMade, KeyPolicy, KeyRequest, KeySignIn, MadeKey } from './apiKeys';
 import { AgentCreate, AgentPackage, CatalogPackage, catalogOf, packageOf, packagesOf, PackageSummary } from './packages';
-import { opensOwnWorkspace, sessionStartBody } from './sessionStart';
+import { sessionStartBody } from './sessionStart';
 import {
   QueuedTurn,
-  ConnectView,
   SecretStatus,
   SubscriptionList,
   SubscriptionState,
@@ -46,7 +43,7 @@ import { BrowseHttp, FolderListing, listFolder, makeFolder } from './folderBrows
 import { COMMAND_KINDS, shellRun } from './shell';
 import { ApiTurn } from './jobs';
 import { extractCleanPrompt, turnDetail, turnOrigin } from './turns';
-import { stateWordOf, turnOver, turnState, withTurnState } from './turnState';
+import { turnOver, turnState } from './turnState';
 import { AuthSession, createAuthSession, isUnauthorized, stopIfEnded } from './connection';
 import { apiError, statusError } from './apiError';
 
@@ -122,10 +119,9 @@ interface KeptTurns {
   next: number | null;
 }
 
-// A page's rows without the turns still submitted, each state under its A2A
-// name.
+// A page's rows without the turns still submitted.
 function started(rows: ApiTurn[] | undefined): ApiTurn[] {
-  return (rows ?? []).map(withTurnState).filter((t) => t.state !== 'submitted');
+  return (rows ?? []).filter((t) => t.state !== 'submitted');
 }
 
 function turnRow(t: ApiTurn, n: number): Turn {
@@ -162,20 +158,6 @@ function turnRow(t: ApiTurn, n: number): Turn {
     costUsd: typeof t.cost_usd === 'number' ? t.cost_usd : null,
     costComplete: t.cost_complete !== false,
     startedSeq: t.started_seq,
-  };
-}
-
-// A connect as the API answers it, its output always a list.
-export function connectView(data: Partial<ConnectView>): ConnectView {
-  return {
-    harness: data.harness ?? '',
-    state: data.state ?? 'failed',
-    output: Array.isArray(data.output) ? data.output : [],
-    code: data.code,
-    paste: data.paste === true,
-    rejected: data.rejected === true,
-    cancelled: data.cancelled === true,
-    error: data.error,
   };
 }
 
@@ -273,7 +255,7 @@ export class LiveDataSource implements DataSource {
             ...(s.workspace || s.mode ? {} : { noFolder: true, folder: undefined }),
             title: s.title || s.id,
             archived: isArchived((s as { archived?: unknown }).archived) || undefined,
-            // The latest turn's state, for display only, under its A2A name.
+            // The latest turn's state, for display only.
             state: turnState(s.state),
           });
         }
@@ -340,7 +322,7 @@ export class LiveDataSource implements DataSource {
   //
   // The kept rows are dropped, and the list starts over from the newest page,
   // when that page does not reach them (more than a page of turns started
-  // since) or comes from another store. A service whose rows carry no number
+  // since) or comes from another store. A list with a row that carries no number
   // is read whole, every page, as before paging: the cockpit could not
   // number a part of the list.
   private turnRead = 0;
@@ -533,13 +515,12 @@ export class LiveDataSource implements DataSource {
     const params = new URLSearchParams({ session });
     const res = await this.request(`${this.baseUrl}/api/v0/turns/${encodeURIComponent(turn)}?${params}`, { headers: this.headers() });
     if (!res.ok) throw statusError(await apiError(res), res.status);
-    const raw = ((await res.json()) as { turn?: ApiTurn }).turn;
-    if (!raw) return { ended: false, failed: false };
-    const t = withTurnState(raw);
+    const t = ((await res.json()) as { turn?: ApiTurn }).turn;
+    if (!t) return { ended: false, failed: false };
     const ended = turnOver(t.state);
     const started = !!t.started_seq;
     const failed = ended && !started && t.state !== 'completed';
-    const why = t.error || (t.state === 'canceled' ? 'stopped before it started' : `the turn ${stateWordOf(t.state)}`);
+    const why = t.error || (t.state === 'canceled' ? 'stopped before it started' : `the turn ${t.state}`);
     return { ended, failed, why: failed ? why : undefined };
   }
 
@@ -585,11 +566,9 @@ export class LiveDataSource implements DataSource {
     return this.send('POST', '/api/v0/agents', f);
   }
 
-  // GET /api/v0/packages?kind=agent: the agent packages. A service without
-  // packages answers 404: no packages, and the New agent form shows no picker.
+  // GET /api/v0/packages?kind=agent: the agent packages.
   async listAgentPackages(): Promise<PackageSummary[]> {
     const res = await this.request(`${this.baseUrl}/api/v0/packages?kind=agent`, { headers: this.headers() });
-    if (res.status === 404) return [];
     if (!res.ok) throw new Error(await apiError(res));
     return packagesOf(await res.json());
   }
@@ -663,8 +642,7 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw new Error(await apiError(res));
     const data = await res.json();
     const subs: SubscriptionState[] = Array.isArray(data.subscriptions) ? data.subscriptions : [];
-    const out: SubscriptionList = { subscriptions: subs.map((s) => (s.connect ? { ...s, connect: connectView(s.connect) } : s)) };
-    return out;
+    return { subscriptions: subs };
   }
 
   // GET /api/v0/secrets: what is set, never a value. null when the service
@@ -705,17 +683,14 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
   }
 
-  // The integrations (data/integrations.ts); null when the service does not
-  // have the routes in this form, by its OpenAPI description.
-  async integrations(): Promise<IntegrationsApi | null> {
-    const { openapi } = await this.describe();
-    return hasIntegrations(openapi) ? integrationsApi(this.ask) : null;
+  // The integrations (data/integrations.ts).
+  integrations(): IntegrationsApi {
+    return integrationsApi(this.ask);
   }
 
-  // The automations (data/automations.ts); null when the service has none.
-  async automations(): Promise<AutomationsApi | null> {
-    const { openapi } = await this.describe();
-    return hasAutomations(openapi) ? automationsApi(this.ask) : null;
+  // The automations (data/automations.ts).
+  automations(): AutomationsApi {
+    return automationsApi(this.ask);
   }
 
   private ask: Ask = async (method, path, body) => {
@@ -727,16 +702,6 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
     return res.status === 204 ? undefined : res.json();
   };
-
-  // Whether keys hold lines that change, and whether costs are summed
-  // (data/apiKeys.ts), by the description.
-  async takesKeyPolicy(): Promise<boolean> {
-    return takesKeyPolicy((await this.describe()).openapi);
-  }
-
-  async takesCosts(): Promise<boolean> {
-    return takesCosts((await this.describe()).openapi);
-  }
 
   // GET /api/v0/keys: the keys not revoked, never a value.
   async listApiKeys(): Promise<ApiKey[]> {
@@ -789,7 +754,7 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw statusError(await apiError(res), res.status);
     const d = (await res.json()) as Partial<KeyMade>;
     return {
-      ends: { keys: apiKeysOf(d.ends), agents: d.ends?.agents ?? [], automations: d.ends?.automations, ons: d.ends?.ons ?? [], signins: d.ends?.signins ?? 0 },
+      ends: { keys: apiKeysOf(d.ends), agents: d.ends?.agents ?? [], automations: d.ends?.automations ?? [], ons: d.ends?.ons ?? [], signins: d.ends?.signins ?? 0 },
       goes_on: { turns: d.goes_on?.turns ?? [], ons: d.goes_on?.ons ?? [] },
     };
   }
@@ -833,47 +798,6 @@ export class LiveDataSource implements DataSource {
     }
   }
 
-  // POST /api/v0/subscriptions/<harness>/connect: 202 with the login started
-  // on control, or the one already running.
-  async connectSubscription(harness: string): Promise<ConnectView> {
-    const res = await this.request(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(harness)}/connect`, {
-      method: 'POST',
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
-    return connectView(await res.json());
-  }
-
-  // GET /api/v0/subscriptions/<harness>/connect: the login as it is now.
-  async getConnect(harness: string): Promise<ConnectView> {
-    const res = await this.request(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(harness)}/connect`, {
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
-    return connectView(await res.json());
-  }
-
-  // POST /api/v0/subscriptions/<harness>/connect/input: one line for the
-  // login, such as the code the browser showed. 204.
-  async connectInput(harness: string, line: string): Promise<void> {
-    const res = await this.request(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(harness)}/connect/input`, {
-      method: 'POST',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ line }),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
-  }
-
-  // DELETE /api/v0/subscriptions/<harness>/connect: stop the running login.
-  // 204; 409 when none runs.
-  async cancelConnect(harness: string): Promise<void> {
-    const res = await this.request(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(harness)}/connect`, {
-      method: 'DELETE',
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
-  }
-
   // GET /api/v0/settings: the one settings route left. It changes nothing.
   async getSettings(): Promise<{ created?: string }> {
     const res = await this.request(`${this.baseUrl}/api/v0/settings`, { headers: this.headers() });
@@ -887,17 +811,10 @@ export class LiveDataSource implements DataSource {
     await this.send('PATCH', `/api/v0/sessions/${encodeURIComponent(sessionId)}`, { title });
   }
 
-  // PATCH /api/v0/sessions/<id> archived: true|false. 'running' when an older
-  // service has no finished turn of the session yet (409), so there is no
-  // record to carry the flag. Any other refusal rejects with the API's words.
-  async archiveSession(sessionId: string, archived: boolean): Promise<'ok' | 'running'> {
-    try {
-      await this.send('PATCH', `/api/v0/sessions/${encodeURIComponent(sessionId)}`, { archived });
-      return 'ok';
-    } catch (err) {
-      if ((err as { status?: number }).status === 409) return 'running';
-      throw err;
-    }
+  // PATCH /api/v0/sessions/<id> archived: true|false. A refusal rejects with
+  // the API's words.
+  async archiveSession(sessionId: string, archived: boolean): Promise<void> {
+    await this.send('PATCH', `/api/v0/sessions/${encodeURIComponent(sessionId)}`, { archived });
   }
 
   // GET /api/v0/sessions/<id>/events?kind=session.archived,files.removed:
@@ -1086,16 +1003,6 @@ export class LiveDataSource implements DataSource {
     return this.post('/api/v0/turns', tBody);
   }
 
-  // Whether a turn names its machine (data/machines.ts).
-  async saysMachine(): Promise<boolean> {
-    return saysMachine((await this.describe()).openapi);
-  }
-
-  // Whether POST /api/v0/sessions picks the workspace (data/sessionStart.ts).
-  async opensOwnWorkspace(): Promise<boolean> {
-    return opensOwnWorkspace((await this.describe()).openapi);
-  }
-
   // POST /api/v0/turns with session: the next turn of a session, in its own
   // folder, on the saved agent req.agent names (the service requires one). 202
   // {session, turn, state}, with state queued and ahead when it waits behind
@@ -1186,27 +1093,24 @@ export class LiveDataSource implements DataSource {
     return makeFolder(this.browseHttp(), req);
   }
 
-  // GET /api/v0/runners: the machines control knows, one runner each. null
-  // on a service that has no such route (404).
-  async listRunners(): Promise<RunnerInfo[] | null> {
+  // GET /api/v0/runners: the machines control knows, one runner each.
+  async listRunners(): Promise<RunnerInfo[]> {
     const res = await this.request(`${this.baseUrl}/api/v0/runners`, { headers: this.headers() });
-    if (res.status === 404) return null;
     if (!res.ok) throw new Error(await apiError(res));
     const body = await res.json();
     return Array.isArray(body?.runners) ? body.runners : [];
   }
 
   // GET /api/v0/runners whole: the runners and the machines waiting for
-  // approval. null on a service that has no such route (404).
-  async readRunners(): Promise<RunnersRead | null> {
+  // approval.
+  async readRunners(): Promise<RunnersRead> {
     const res = await this.request(`${this.baseUrl}/api/v0/runners`, { headers: this.headers() });
-    if (res.status === 404) return null;
     if (!res.ok) throw new Error(await apiError(res));
     const body = await res.json();
     return {
       runners: Array.isArray(body?.runners) ? body.runners : [],
       pending: Array.isArray(body?.pending) ? body.pending : [],
-      ...(body && 'record' in body ? { record: body.record ?? null } : {}),
+      record: body?.record ?? null,
     };
   }
 
@@ -1246,70 +1150,6 @@ export class LiveDataSource implements DataSource {
     return this.send<RunnerInfo>('PUT', `/api/v0/runners/${encodeURIComponent(id)}/turns-at-once`, { turns_at_once: n });
   }
 
-  // GET /api/v0/openapi.json, read once for every question asked of it, with
-  // the build it was read under: undefined when the version could not be read.
-  private described?: Promise<{ build?: string; openapi: unknown }>;
-  private describe(known?: string): Promise<{ build?: string; openapi: unknown }> {
-    if (!this.described) {
-      const read = (async () => {
-        const build = known ?? (await this.build().catch(() => undefined));
-        const res = await this.request(`${this.baseUrl}/api/v0/openapi.json`, { headers: this.headers() });
-        if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
-        return { build, openapi: (await res.json()) as unknown };
-      })();
-      this.described = read;
-      // A failed read is tried again next time.
-      read.catch(() => {
-        if (this.described === read) this.described = undefined;
-      });
-    }
-    return this.described;
-  }
-
-  // Which build answers now, as one string to compare.
-  private async build(): Promise<string> {
-    return JSON.stringify(await this.getVersion());
-  }
-
-  // Whether the service steers (data/steer.ts).
-  async steers(): Promise<boolean> {
-    return takesSteer((await this.describe()).openapi);
-  }
-
-  // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts).
-  async takesSessionAgent(): Promise<boolean> {
-    return takesSessionAgent((await this.describe()).openapi);
-  }
-
-  // Whether the stream says every change of the turn list, the ons and the runners
-  // (data/listEvents.ts). The service may have been replaced by another build
-  // since its description was read: one not read under the build that answers
-  // now is dropped and read again.
-  async tellsLists(): Promise<Told> {
-    const openapi = await this.describeNow(await this.build());
-    return { lists: tellsLists(openapi), machines: tellsMachines(openapi) };
-  }
-
-  // Whether an archive removes files (data/lifecycle.ts), checked against the
-  // build that answers now as tellsLists is. A service with no description is
-  // an older one: it only hides the session.
-  async archiveRemoves(): Promise<boolean> {
-    try {
-      return archiveRemoves(await this.describeNow(await this.build().catch(() => undefined)));
-    } catch (err) {
-      if ((err as { status?: number }).status === 404) return false;
-      throw err;
-    }
-  }
-
-  // The description of the build given, the one that answers now.
-  private async describeNow(build: string | undefined): Promise<unknown> {
-    const held = this.described;
-    const was = await held?.catch(() => undefined);
-    if (held && this.described === held && was?.build !== build) this.described = undefined;
-    return (await this.describe(build)).openapi;
-  }
-
   async getVersion(): Promise<VersionInfo> {
     const res = await this.request(`${this.baseUrl}/api/v0/version`, { headers: this.headers() });
     if (!res.ok) throw new Error(await apiError(res));
@@ -1317,7 +1157,7 @@ export class LiveDataSource implements DataSource {
   }
 
   private async post(path: string, body: unknown): Promise<Started> {
-    return withTurnState(await this.send<Started>('POST', path, body));
+    return this.send<Started>('POST', path, body);
   }
 
   private async send<T>(method: string, path: string, body: unknown): Promise<T> {

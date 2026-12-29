@@ -137,8 +137,6 @@ function fakeService(opts: {
   saved?: Record<string, unknown>[];
   // POST /turns for a new session's first turn (its session is 'new1').
   runs?: (body: unknown) => Response | Promise<Response>;
-  // GET /openapi.json. Without it the service has no description (404).
-  openapi?: unknown;
   // POST /workspaces: the first of the three calls. Without it, a workspace
   // ws_new1 is made from the body.
   workspaces?: (body: unknown) => Response | Promise<Response>;
@@ -157,9 +155,9 @@ function fakeService(opts: {
   turnPage?: number;
   // PATCH /sessions/<id>: a rename. Without it the row's title changes.
   rename?: (id: string, body: unknown) => Response | Promise<Response>;
-  // GET /folders. Without it the service has no such path (404).
+  // GET /folders. None without it.
   folders?: unknown[];
-  // GET /runners: the machines, one runner each. Without it, 404.
+  // GET /runners: the machines, one runner each. None without it.
   runners?: unknown[];
   // GET /sessions/<id>. Without it the service answers 404.
   oneSession?: (id: string) => Response;
@@ -188,8 +186,11 @@ function fakeService(opts: {
     const p = url.pathname;
     if (p === '/api/v0/sessions' && method === 'GET') return json({ store: 'st_1', seq, sessions: state.sessions });
     if (p === '/api/v0/harnesses') return json({ harnesses: opts.agents ?? [] });
-    if (p === '/api/v0/folders' && opts.folders) return json({ folders: opts.folders });
-    if (p === '/api/v0/runners' && opts.runners) return json({ runners: opts.runners });
+    if (p === '/api/v0/folders') return json({ folders: opts.folders ?? [] });
+    if (p === '/api/v0/runners') return json({ runners: opts.runners ?? [], pending: [], record: null });
+    if (p === '/api/v0/keys') return json({ keys: [] });
+    if (p === '/api/v0/keys/me') return json({ id: 'key_00000000000000aa', name: 'mine', policy: {}, version: 1 });
+    if (p === '/api/v0/packages') return json({ packages: [] });
     if (p === '/api/v0/agents' && method === 'GET') return json({ agents: state.saved });
     if (p === '/api/v0/agents' && method === 'POST') {
       const f = body as Record<string, unknown>;
@@ -219,7 +220,6 @@ function fakeService(opts: {
     }
     const session = (body as { session?: string } | undefined)?.session;
     if (p === '/api/v0/runs') return json({ error: 'no such API path' }, 404);
-    if (p === '/api/v0/openapi.json' && opts.openapi) return json(opts.openapi);
     // A new session is three calls: POST /workspaces, POST /sessions, then
     // POST /turns with the created session. The workspace owns the folder and
     // the mode; the first turn of a fresh session names 'new1'.
@@ -251,7 +251,7 @@ function fakeService(opts: {
       if (isFirst && opts.runs) return opts.runs(body);
       if (!isFirst && opts.messages) return opts.messages(session!, body);
       const turn = isFirst ? 'Tn' : 'Tnext';
-      return json({ session, turn, state: 'running', base_url: `${BASE}/s/${session}/t/${turn}` }, 202);
+      return json({ session, turn, state: 'working', base_url: `${BASE}/s/${session}/t/${turn}` }, 202);
     }
     if (p === '/api/v0/turns' && method === 'GET') {
       // Newest first, opts.turnPage turns a page, paged by before.
@@ -425,7 +425,7 @@ describe('New session', () => {
     // workspace on the session, the message on the turn. The turn carries no
     // folder or mode.
     expect(workspaceBody(svc)).toEqual({ folder: '/Users/ana/x', mode: 'direct' });
-    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', idempotency_key: expect.any(String) });
+    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', agent: 'claude', idempotency_key: expect.any(String) });
     const run = svc.reqs.find((q) => q.path === '/api/v0/turns' && q.method === 'POST');
     expect(run?.method).toBe('POST');
     expect(run?.body).toEqual({ session: 'new1', agent: 'claude', prompt: 'read the README', idempotency_key: expect.any(String) });
@@ -494,7 +494,7 @@ describe('New session', () => {
       sessions: [row('s1')],
       events: { s1: oneTurn('s1', 'hi') },
       agents: AGENTS,
-      runs: () => json({ session: 'new1', turn: 'Tq', state: 'queued', ahead: 0 }, 202),
+      runs: () => json({ session: 'new1', turn: 'Tq', state: 'submitted', ahead: 0 }, 202),
     });
     const r = await mount(svc);
     await click(r.container.querySelector('#sessions button.new-session'));
@@ -655,7 +655,6 @@ describe('New session', () => {
 // point of drift). New session picks the agent only.
 describe('Where it runs follows the agent', () => {
   // SessionRequest's properties as framework ede827f describes them.
-  const OWN = { components: { schemas: { SessionRequest: { properties: Object.fromEntries(['agent', 'folder', 'folder_ref', 'idempotency_key', 'machine', 'report', 'reviews', 'title', 'workspace'].map((k) => [k, {}])) } } } };
   const DIRECT = SAVED.map((a) => ({ ...a, mode: 'direct' }));
   const open = async (svc: ReturnType<typeof fakeService>) => {
     const r = await mount(svc);
@@ -673,7 +672,7 @@ describe('Where it runs follows the agent', () => {
   });
 
   it('a service that picks the workspace gets the agent and the folder on POST /sessions, and no workspace', async () => {
-    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, saved: DIRECT, openapi: OWN });
+    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, saved: DIRECT });
     const { r, dialog } = await open(svc);
     await setValue(dialog.querySelector('input[name="folder"]'), '/Users/ana/x');
     await startWith(r, dialog, 'go');
@@ -686,7 +685,7 @@ describe('Where it runs follows the agent', () => {
 
   it('an agent with no mode of its own gets a workspace first, always direct, then the session in it', async () => {
     // The service refuses such an agent on a folder, as it does a command.
-    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, openapi: OWN });
+    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS });
     const { r, dialog } = await open(svc);
     await setValue(dialog.querySelector('input[name="folder"]'), '/Users/ana/x');
     await startWith(r, dialog, 'go');
@@ -700,7 +699,7 @@ describe('Where it runs follows the agent', () => {
     ['a Direct agent', DIRECT, { agent: 'claude', folder: '/Users/ana/x' }],
     ['an agent with no mode', SAVED, { workspace: 'ws_new1', agent: 'claude' }],
   ])('a "!" line first, with %s: the session is in the folder itself, and the line runs in it', async (_who, saved, session) => {
-    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, openapi: OWN, saved });
+    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, saved });
     const { r, dialog } = await open(svc);
     await setValue(dialog.querySelector('input[name="folder"]'), '/Users/ana/x');
     await startWith(r, dialog, '!ls -la');
@@ -717,7 +716,7 @@ describe('Where it runs follows the agent', () => {
       { ref: 'fld_00000000000000b2', name: 'cockpit', machine: 'con_1', runner: 'run_1' },
     ];
     // One listed folder: the new route, no workspace.
-    const one = fakeService({ sessions: [row('s1', { folder: undefined })], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, saved: DIRECT, folders, openapi: OWN });
+    const one = fakeService({ sessions: [row('s1', { folder: undefined })], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, saved: DIRECT, folders });
     const a = await open(one);
     await openFolders(a.dialog);
     await click(folderRows()[0]);
@@ -842,9 +841,9 @@ describe('The started turn', () => {
     await pick('B');
     expect(shownSession(r.container)).toBe('B');
     await send('second in B');
-    await act(async () => replies.B(json({ session: 'B', turn: 'TB2', state: 'running', base_url: `${BASE}/s/B/t/TB2` }, 202)));
+    await act(async () => replies.B(json({ session: 'B', turn: 'TB2', state: 'working', base_url: `${BASE}/s/B/t/TB2` }, 202)));
     await settle();
-    await act(async () => replies.A(json({ session: 'A', turn: 'TA2', state: 'running', base_url: `${BASE}/s/A/t/TA2` }, 202)));
+    await act(async () => replies.A(json({ session: 'A', turn: 'TA2', state: 'working', base_url: `${BASE}/s/A/t/TA2` }, 202)));
     await settle();
     await svc.push(ev({ session: 'B', kind: 'turn.started', turn: 'TB2', text: 'second in B' }));
     await settle();
@@ -892,7 +891,7 @@ describe('The started turn', () => {
       if (how === 'agent') want = 'new1';
 
       // The reply lands, and the new session is listed.
-      await act(async () => reply!(json({ session: 'new1', turn: 'Tn', state: 'running', base_url: `${BASE}/s/new1/t/Tn` }, 202)));
+      await act(async () => reply!(json({ session: 'new1', turn: 'Tn', state: 'working', base_url: `${BASE}/s/new1/t/Tn` }, 202)));
       await settle();
       svc.state.sessions = [row('new1', { open: true, last: '2026-11-05T10:00:00Z' }), ...svc.state.sessions];
       await svc.push(ev({ session: 'new1', kind: 'run.started', hold: 'h1', turn: 'Tn', agent: 'claude', folder: '/Users/ana/x' }));
@@ -943,7 +942,7 @@ describe('New session: name, no first message, folders', () => {
     await settle();
     // The name goes on the session (POST /sessions), its own noun; no PATCH.
     expect(sentBody(svc)).toEqual({ session: 'new1', agent: 'claude', prompt: 'read the README', idempotency_key: expect.any(String) });
-    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', title: 'Login fix', idempotency_key: expect.any(String) });
+    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', agent: 'claude', title: 'Login fix', idempotency_key: expect.any(String) });
     expect(patches(svc)).toEqual([]);
     r.unmount();
   });
@@ -954,7 +953,7 @@ describe('New session: name, no first message, folders', () => {
     await setValue(dialog.querySelector('input[name="folder"]'), '/Users/ana/x');
     await startWith(r, dialog, 'read the README');
     await settle();
-    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', idempotency_key: expect.any(String) });
+    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', agent: 'claude', idempotency_key: expect.any(String) });
     expect(patches(svc)).toEqual([]);
     r.unmount();
   });
@@ -990,7 +989,7 @@ describe('New session: name, no first message, folders', () => {
       idempotency_key: expect.stringMatching(/^cockpit-msg-/),
     });
     // The name is on the session; the one key covers all three calls.
-    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', title: 'Login fix', idempotency_key: expect.stringMatching(/^cockpit-msg-/) });
+    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', agent: 'claude', title: 'Login fix', idempotency_key: expect.stringMatching(/^cockpit-msg-/) });
     expect(patches(svc)).toEqual([]);
     expect(r.container.querySelector('.tb.pending .bubble')?.textContent).toBe('read the README');
 
@@ -1174,7 +1173,7 @@ describe('New session: name, no first message, folders', () => {
     await submitForm(r.container.querySelector('#c-reply form'));
     await settle();
     expect(workspacePosts(svc)).toHaveLength(1);
-    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', title: 'Fix login', idempotency_key: expect.stringMatching(/^cockpit-msg-/) });
+    expect(sessionBody(svc)).toEqual({ workspace: 'ws_new1', agent: 'claude', title: 'Fix login', idempotency_key: expect.stringMatching(/^cockpit-msg-/) });
     expect(sentBody(svc)).toEqual({ session: 'new1', agent: 'claude', prompt: 'read the README', idempotency_key: expect.stringMatching(/^cockpit-msg-/) });
     r.unmount();
   });
@@ -1282,7 +1281,7 @@ describe('New session: name, no first message, folders', () => {
 
     // The first draft's turn now completes and its session streams in: it must
     // still be selected, not stranded by the refused second draft.
-    await act(async () => releaseTurn!(json({ session: 'new1', turn: 'Tn', state: 'running', base_url: `${BASE}/s/new1/t/Tn` }, 202)));
+    await act(async () => releaseTurn!(json({ session: 'new1', turn: 'Tn', state: 'working', base_url: `${BASE}/s/new1/t/Tn` }, 202)));
     await settle();
     svc.state.sessions = [row('new1', { open: true, last: '2026-11-05T10:00:00Z' }), row('s1')];
     await svc.push(ev({ session: 'new1', kind: 'session.registered', agent: 'claude', folder: '/Users/ana/x' }));
@@ -1544,7 +1543,7 @@ describe('The prompt box', () => {
       events: { s1: running },
       messages: (_id, body) => {
         key = String((body as Record<string, unknown>).idempotency_key);
-        return json({ session: 's1', turn: 't_2', state: 'queued', ahead: 1 }, 202);
+        return json({ session: 's1', turn: 't_2', state: 'submitted', ahead: 1 }, 202);
       },
     });
     const r = await mount(svc);
@@ -1596,7 +1595,7 @@ describe('The prompt box', () => {
       sessions: [row('s1', { resumable: false, open: true })],
       events: { s1: running },
       agents: AGENTS,
-      messages: (id) => json({ session: id, turn: 't_q', state: 'queued', ahead: 1 }, 202),
+      messages: (id) => json({ session: id, turn: 't_q', state: 'submitted', ahead: 1 }, 202),
     });
     const r = await mount(svc);
     expect(r.container.querySelector('#c-reply .next-agent')).toBeNull();
@@ -1616,7 +1615,7 @@ describe('The prompt box', () => {
     const svc = fakeService({
       sessions: [row('s1', { resumable: false, open: true })],
       events: { s1: running },
-      messages: (id) => json({ session: id, turn: 't_s', state: 'queued', ahead: 1 }, 202),
+      messages: (id) => json({ session: id, turn: 't_s', state: 'submitted', ahead: 1 }, 202),
     });
     const inner = svc.fn.getMockImplementation()!;
     svc.fn.mockImplementation(async (input: string, init?: RequestInit) => {
@@ -1641,7 +1640,7 @@ describe('The prompt box', () => {
     const svc = fakeService({
       sessions: [row('s1', { resumable: false, open: true }), row('s2', { resumable: true })],
       events: { s1: running, s2: oneTurn('s2', 'other') },
-      messages: (id) => json({ session: id, turn: 't_q', state: 'queued', ahead: 1 }, 202),
+      messages: (id) => json({ session: id, turn: 't_q', state: 'submitted', ahead: 1 }, 202),
     });
     const r = await mount(svc);
     await setValue(box(r), 'wait for me');
@@ -1662,7 +1661,7 @@ describe('The prompt box', () => {
     const svc = fakeService({
       sessions: [row('s1', { resumable: true })],
       events: { s1: oneTurn('s1', 'first') },
-      messages: (id) => json({ session: id, turn: 't_q', state: 'queued' }, 202),
+      messages: (id) => json({ session: id, turn: 't_q', state: 'submitted' }, 202),
     });
     const r = await mount(svc);
     await setValue(box(r), 'go');
@@ -1688,7 +1687,7 @@ describe('The prompt box', () => {
       fakeService({
         sessions: [row('s1', { resumable: true })],
         events: { s1: oneTurn('s1', 'first') },
-        messages: (id) => json({ session: id, turn: 't_q', state: 'queued', ahead: 1 }, 202),
+        messages: (id) => json({ session: id, turn: 't_q', state: 'submitted', ahead: 1 }, 202),
         stop,
       });
     const sendQueued = async (svc: ReturnType<typeof fakeService>) => {
@@ -1738,7 +1737,7 @@ describe('The prompt box', () => {
     const svc = fakeService({
       sessions: [row('s1', { resumable: true }), row('s2', { resumable: true })],
       events: { s1: oneTurn('s1', 'first'), s2: oneTurn('s2', 'other') },
-      messages: (id) => json({ session: id, turn: 't_n', state: 'running' }, 202),
+      messages: (id) => json({ session: id, turn: 't_n', state: 'working' }, 202),
     });
     const r = await mount(svc);
     await setValue(box(r), 'half a thought');
@@ -1769,7 +1768,7 @@ describe('The prompt box', () => {
     const svc = fakeService({
       sessions: [row('s1', { resumable: false, open: true })],
       events: { s1: running },
-      messages: (id) => (++n === 1 ? json({ error: 'no' }, 400) : json({ session: id, turn: 't_q', state: 'queued', ahead: 1 }, 202)),
+      messages: (id) => (++n === 1 ? json({ error: 'no' }, 400) : json({ session: id, turn: 't_q', state: 'submitted', ahead: 1 }, 202)),
     });
     const r = await mount(svc);
     await setValue(box(r), 'will fail');
@@ -1804,16 +1803,17 @@ describe('The prompt box', () => {
 
   it('a queued message whose turn ends without starting shows as failed, with why', async () => {
     vi.useFakeTimers();
+    let ended = false;
     const running = oneTurn('s1', 'first').slice(0, 2);
     const svc = fakeService({
       sessions: [row('s1', { resumable: false, open: true })],
       events: { s1: running },
-      messages: (id) => json({ session: id, turn: 't_q', state: 'queued', ahead: 1 }, 202),
+      messages: (id) => json({ session: id, turn: 't_q', state: 'submitted', ahead: 1 }, 202),
     });
     const inner = svc.fn.getMockImplementation()!;
     svc.fn.mockImplementation(async (input: string, init?: RequestInit) => {
       if (new URL(input).pathname === '/api/v0/turns/t_q')
-        return json({ store: 'st_1', seq: 1, turn: { id: 't_q', session: 's1', agent: '', folder: '', prompt: 'p', state: 'failed', error: 'this session cannot be continued from here' } });
+        return json({ store: 'st_1', seq: 1, turn: { id: 't_q', session: 's1', agent: '', folder: '', prompt: 'p', ...(ended ? { state: 'failed', error: 'this session cannot be continued from here' } : { state: 'submitted' }) } });
       return inner(input, init);
     });
     const r = await mount(svc);
@@ -1821,6 +1821,8 @@ describe('The prompt box', () => {
     await submitForm(r.container.querySelector('#c-reply form'));
     await settle();
     expect(r.container.querySelector('.tb.pending.queued')).not.toBeNull();
+    ended = true;
+    await svc.push({ id: 'e_end', time: '2026-11-05T09:20:00Z', session: '', kind: 'turn.ended', turn: 't_q', job_session: 's1', state: 'failed' } as CockpitEvent);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3500);
     });
@@ -1868,7 +1870,7 @@ describe('Agents', () => {
     const r = await mount(svc);
     await click(r.container.querySelector('#agents button.add-agent'));
     await settle();
-    expect(fieldNames()).toEqual(['From', 'Name', 'Access', 'Model (optional)', 'Description (optional)', 'Setup']);
+    expect(fieldNames()).toEqual(['From', 'Name', 'Access', 'Model (optional)', 'Description (optional)', 'Setup', 'Its key may']);
     const form = r.container.querySelector('.agent-form')!;
     // A harness or an access the service marks not available is left out, not shown disabled.
     expect((await optionsOf(form, 'from')).map((o) => o[0])).not.toContain('harness:opencode');
@@ -2653,8 +2655,6 @@ describe('New session: the machine, then a folder on it', () => {
     machine('mac', 'con_a', true),
     machine('vm', 'con_c', true),
     machine('box', 'con_b', false),
-    // A connector from before 0.5 is never a machine to pick.
-    { ...machine('old', 'con_d', true), role: 'connector' },
   ];
   const FOLDERS = [
     { ref: 'fld_00000000000000a1', name: 'app', machine: 'con_a', runner: 'run_mac' },
@@ -2928,11 +2928,8 @@ describe('what the cockpit asks the service for (performance, 2026-11-28)', () =
   // A 200-turn session opened after a restart (no text cached), then a running
   // turn whose stream makes the list be read again every 2 s for 60 s.
   it('a 200-turn session after a restart, then 60 s of a running turn', async () => {
-    // The clock is the test's, not the machine's. The end poll (every
-    // TURN_END_POLL_MS) reads the same URL as a turn's text, so with a real
-    // clock a slow run added one read per 2 s it took and the count wandered
-    // (31 to 38). Every timer is faked, so each poll and wait moves only when
-    // the test advances the clock.
+    // The clock is the test's, not the machine's: every timer is faked, so each
+    // wait moves only when the test advances the clock.
     vi.useFakeTimers();
     // The browser tells the chat which turns are near the screen; here the
     // test does, as a scroll would.
@@ -2979,7 +2976,7 @@ describe('what the cockpit asks the service for (performance, 2026-11-28)', () =
     const endPolls = vi.spyOn(LiveDataSource.prototype, 'queuedTurn');
     try {
       // 60 s of a running turn: one stream event every 2 s, each re-reading the
-      // list, and the end poll ticking once in each 2 s.
+      // list.
       const tick = async () => {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(TURN_END_POLL_MS);
@@ -3006,10 +3003,9 @@ describe('what the cockpit asks the service for (performance, 2026-11-28)', () =
 // What the counting test above measured. Before (0.6.7): opening read 2 list
 // pages and 200 texts; 60 s of a running turn read 90 list pages and 32 texts.
 // Now, for those 60 s: one list read and one text read of the running turn per
-// stream event (30 events), and one end-poll read per 2 s tick (30 ticks). The
-// 32 this once pinned was those 30 plus the end-poll ticks that a real clock
-// happened to fit into a run of that length; it is not a count of text reads.
-const CALLS = { open: { lists: 2, texts: 20 }, poll: { lists: 30, texts: 30, endPolls: 30 } };
+// stream event (30 events). The stream says when a turn ends, so while it is up
+// nothing asks.
+const CALLS = { open: { lists: 2, texts: 20 }, poll: { lists: 30, texts: 30, endPolls: 0 } };
 
 describe('The folder picker: the folders used last first, the rest by typing', () => {
   const R3A = 'fld_000000000000a3a3';

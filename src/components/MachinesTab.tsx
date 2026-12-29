@@ -37,7 +37,7 @@ export interface MachinesProps extends RunnersState {
   agents?: SavedAgent[];
   // The turn list, when the service keeps a queue: its queued and running
   // turns. Undefined when it keeps none.
-  queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined; saysMachine?: boolean };
+  queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined };
   // Undefined: a source that cannot decide, and no buttons show.
   actions?: RunnerActions;
   // PUT /api/v0/runners/{id}/turns-at-once. Undefined: the number is shown,
@@ -65,7 +65,7 @@ export function useMachines(m: MachinesProps | undefined): { list: React.ReactNo
   const pick = (id: string) => setPicked((x) => (x === id ? null : id));
   const close = () => setPicked(null);
   const foldersOf = (r: RunnerInfo): FolderInfo[] =>
-    (folders ?? []).filter((f) => (f.machine && r.machine ? f.machine === r.machine : f.runner === r.id));
+    (folders ?? []).filter((f) => f.machine === r.id);
   const after = () => {
     setPicked(null);
     reload?.();
@@ -118,7 +118,6 @@ const MachinesTable: React.FC<{
       <Rows label="Machines" className="rn-machines" columns={['Logged in', 'Turns at once', 'Busy', 'Waiting']}>
         {runners.map((r) => {
           const inCLIs = r.harnesses.filter((h) => h.found && loginOf(h) === 'yes').map((h) => harnessName(h.name));
-          const connector = r.role === 'connector';
           return (
             <Row
               key={r.id}
@@ -126,14 +125,11 @@ const MachinesTable: React.FC<{
               icon={<MachineIcon />}
               name={r.name}
               status={<MachineStatus r={r} />}
-              line={connector ? 'connector' : undefined}
               on={selected === r.id}
               onSelect={() => onSelect(r.id)}
               data={[
                 inCLIs.join(', ') || undefined,
-                connector ? undefined : (
-                  <TurnsAtOnce r={r} set={setTurnsAtOnce} onSet={onSet} />
-                ),
+                <TurnsAtOnce r={r} set={setTurnsAtOnce} onSet={onSet} />,
                 r.delegated?.busy,
                 r.delegated?.waiting,
               ]}
@@ -277,7 +273,7 @@ export const TurnsAtOnce: React.FC<{ r: RunnerInfo; set?: (id: string, n: number
 // The listed machine a waiting sign-in names, if any: approving it moves
 // that machine to the new sign-in.
 export function movedBy(p: PendingMachine, runners: RunnerInfo[]): RunnerInfo | undefined {
-  return p.machine ? runners.find((r) => r.id === p.machine || r.machine === p.machine) : undefined;
+  return p.machine ? runners.find((r) => r.id === p.machine) : undefined;
 }
 
 // The machines waiting for approval, as rows above the runners.
@@ -401,9 +397,8 @@ const RunnerDetail: React.FC<{
   onClose: () => void;
   folders: FolderInfo[];
 }> = ({ r, agents, loginsUnconfirmed, onClose, folders }) => {
-  const connector = r.role === 'connector';
   return (
-    <InfoPanel title={r.name} status={<MachineStatus r={r} />} sub={connector ? 'connector' : 'machine'} onClose={onClose}>
+    <InfoPanel title={r.name} status={<MachineStatus r={r} />} sub="machine" onClose={onClose}>
     <div className="rn-detail" data-runner={r.id}>
       <div className="tab-sum">
         {!r.online && (
@@ -417,13 +412,8 @@ const RunnerDetail: React.FC<{
       {r.older_protocol ? (
         <Notice kind="error">This machine runs an older AgentBus. It takes no work until it is updated there.</Notice>
       ) : null}
-      {connector && (
-        <p className="pg-note">
-          A connector from before 0.5. It takes no work. Run <code>agentbus runner</code> on this machine instead.
-        </p>
-      )}
-      {!connector && <HomeLogins machine={r} agents={agents} unconfirmed={loginsUnconfirmed} />}
-      {!connector && r.harnesses.length > 0 && (
+      <HomeLogins machine={r} agents={agents} unconfirmed={loginsUnconfirmed} />
+      {r.harnesses.length > 0 && (
         <InfoPart title="CLIs">
         <table className="grid rn-harnesses" aria-label="CLIs">
           <thead>
@@ -460,12 +450,11 @@ const RunnerDetail: React.FC<{
             ['CPUs', r.inventory?.cpus],
             ['Labels', labelsOf(r)],
             ['Enrolled', r.enrolled && new Date(r.enrolled).toLocaleString()],
-            ['Machine', r.machine && <code>{r.machine}</code>],
-            ['Id', r.id !== r.machine && <code>{r.id}</code>],
+            ['Machine', <code>{r.id}</code>],
           ]}
         />
       </InfoPart>
-      {!connector && folders.length > 0 && (
+      {folders.length > 0 && (
         <InfoPart title="Folders">
           <table className="grid rn-folders" aria-label="Folders">
             <thead>
@@ -495,7 +484,7 @@ const RunnerDetail: React.FC<{
 
 // Queue is the turns still waiting for a runner, and those running now: two
 // groups, each under its heading.
-const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined; saysMachine?: boolean }; runners: RunnersState['runners'] }> = ({ queue, runners }) => {
+const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleOf?: (session: string) => string | undefined }; runners: RunnersState['runners'] }> = ({ queue, runners }) => {
   const now = useNow(!!queue?.turns.some((t) => t.state === 'submitted' && t.not_before));
   if (!queue) return <p className="empty rn-queue-all">This service keeps no turns.</p>;
   const waiting = queue.turns.filter((t) => t.state === 'submitted');
@@ -516,7 +505,7 @@ const Queue: React.FC<{ queue?: { turns: ApiTurn[]; error: string | null; titleO
   );
   const where = (t: ApiTurn) => (
     <td className="rn-where" data-col="Machine">
-      {t.machine ? machineName(t.machine, runners) : queue.saysMachine && t.state === 'submitted' ? <span className="dim">not decided yet</span> : '—'}
+      {t.machine ? machineName(t.machine, runners) : t.state === 'submitted' ? <span className="dim">not decided yet</span> : '—'}
     </td>
   );
   return (

@@ -95,7 +95,6 @@ function service(policy: KeyPolicy, agent: Partial<SavedAgent>) {
     throw new Error('no answer');
   };
   const api: ApiKeysApi = {
-    offered: async () => true,
     list: async () => {
       at.seen = at.fail === 'list' || at.fail === 'gone' ? null : at.key;
       if (at.fail === 'list') throw new Error('no answer');

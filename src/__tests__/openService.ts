@@ -12,7 +12,6 @@ export const LONG = 3000;
 const SEQ = 1_000_000;
 const at = (n: number) => new Date(Date.UTC(2026, 10, 1) + n * 60_000).toISOString();
 const AGENT = 'a_builder';
-const KINDS = ['turn.asked', 'on.registered', 'on.removed', 'runner.enrolled', 'runner.gone', 'runner.reported', 'runner.removed', 'files.removed'];
 
 interface Row {
   id: string;
@@ -130,7 +129,6 @@ export function openService(first = 'short'): OpenService {
     if (p === 'version') return [200, { version: '0.7.5' }];
     if (p === 'harnesses') return [200, { harnesses: [] }];
     if (p === 'integrations') return [200, { integrations: [] }];
-    if (p === 'openapi.json') return [200, { paths: {}, components: { schemas: { EventFields: { properties: { kind: { anyOf: [{ enum: KINDS }] } } } } } }];
     return [404, { error: `no route ${p}` }];
   };
   return {

@@ -1,4 +1,3 @@
-import type { Told } from './data/listEvents';
 import type { FolderInfo } from './data/folders';
 import type { FolderListing } from './data/folderBrowse';
 import type { TurnState } from './data/turnState';
@@ -234,11 +233,8 @@ export interface TurnList {
 // refuses its turns).
 export type WorkspaceMode = 'direct' | 'copy';
 
-// A session's mode. The recorded files name none, and are Direct. A mode with
-// another name is a copy, as control reads sandbox, a mode before 0.7.4.
-export function modeOf(s: { mode?: string }): WorkspaceMode {
-  return !s.mode || s.mode === 'direct' ? 'direct' : 'copy';
-}
+// A session's mode. The recorded files name none, and are Direct.
+export const modeOf = (s: { mode?: string }): WorkspaceMode => (s.mode === 'copy' ? 'copy' : 'direct');
 
 // Where a session works: its mode, or none for one with no folder (0.7.5). That
 // one runs in scratch files on one machine.
@@ -298,8 +294,7 @@ export interface SessionSummary {
   // from origin, which is the first turn's.
   opened_by?: string;
   // The state of the session's latest turn, for display only (A2A names,
-  // data/turnState.ts; an older service's names are mapped when the row is
-  // read). Absent from a service that does not send it.
+  // data/turnState.ts).
   state?: TurnState;
 }
 
@@ -346,7 +341,7 @@ export interface Harness {
   // What AgentBus always turns off in this harness, in every mode, as the
   // registry entry says it: each a short line, such as "its own subagents",
   // with whether it can. The cockpit names
-  // no vendor of its own. Absent from a service that does not say.
+  // no vendor of its own.
   always_off?: AlwaysOff[];
 }
 
@@ -386,11 +381,9 @@ export interface RunnerInfo {
   id: string;
   name: string;
   // runner: the one program of its machine, which holds its folders and runs
-  // their sessions. connector: one from before 0.5, which takes no work.
+  // their sessions.
   role: string;
-  // The machine's id: a new session on it names it as machine. From 0.7.1
-  // the same as id (con_), which every route takes. Absent from a service
-  // before 0.5.
+  // The machine's id, the same as id: a new session on it names it as machine.
   machine?: string;
   // It asked control for work in the last minute.
   online: boolean;
@@ -415,8 +408,7 @@ export interface RunnerInfo {
   harnesses: RunnerHarness[];
   // Absent before protocol 18 or when no agent homes were reported.
   logins?: RunnerHomeLogin[];
-  // Its report's folders, as GET /api/v0/folders lists them. Absent from a
-  // service before machine actions.
+  // Its report's folders, as GET /api/v0/folders lists them.
   folders?: FolderInfo[];
   // The report's generation: the runner's own counter, which grows with each
   // report that replaces the last. The same generation is the same report.
@@ -432,14 +424,12 @@ export interface PendingMachine {
   id: string;
   // The machine's id it asks to sign in as (con_). When a listed runner has
   // it, approving moves that machine to this sign-in. Absent when the
-  // request named none, and from a service before 0.7.1.
+  // request named none.
   machine?: string;
   name: string;
   os?: string;
   arch?: string;
   labels: string[];
-  // Not in the 0.7.1 pending row; kept for an older service.
-  capacity?: number;
   asked: string;
   expires: string;
 }
@@ -449,8 +439,8 @@ export interface RunnersRead {
   runners: RunnerInfo[];
   pending: PendingMachine[];
   // Control's record: its size on disk and the free space beside it. null
-  // when control cannot read it; absent from an older service.
-  record?: RecordSize | null;
+  // when control cannot read it.
+  record: RecordSize | null;
 }
 
 // Control's record size, from record in GET /api/v0/runners.
@@ -692,44 +682,12 @@ export interface CallContext {
   request?: Record<string, unknown>;
   pieces: ContextPiece[];
 }
-
-// The person's own subscription for a harness, kept on control: every turn
-// uses it, on one machine as on many (GET /api/v0/subscriptions). Never the
-// token.
-export interface ConnectView {
-  harness: string;
-  state: 'running' | 'connected' | 'failed';
-  // While it runs: the links the login printed. Empty once it ended.
-  output: string[];
-  // While it runs: a one-time code to enter at the link (codex's device
-  // login); nothing is typed back here.
-  code?: string;
-  // While it runs: the login waits for the code the sign-in page shows
-  // (claude, agy).
-  paste: boolean;
-  // Why a failed one ended: the login did not take the code sent, or it was
-  // cancelled. error says it in full.
-  rejected?: boolean;
-  cancelled?: boolean;
-  error?: string;
-}
 export interface SubscriptionState {
   harness: string;
-  // Absent since 0.6.11: a plan turn uses the tool's own login on its
-  // machine, and control holds none.
-  connected?: boolean;
-  connected_at?: string;
-  expires_at?: string;
-  // Control renews the token itself before it expires (codex).
-  renews?: boolean;
-  expired?: boolean;
-  // Why it cannot be used, when it cannot.
-  error?: string;
-  connect?: ConnectView;
   // How much of the plan is used, per window, shortest first, as the vendor
   // said on the latest model reply on this subscription. Absent until one.
   usage?: PlanReading[];
-  // Whether plan usage is known: false when connected with no reading yet.
+  // Whether plan usage is known: false with no reading yet.
   usage_known?: boolean;
 }
 // One window of a subscription's plan (GET /api/v0/subscriptions, usage).
@@ -737,7 +695,7 @@ export interface PlanReading {
   // The vendor's name for it: 5h or 7d (claude), primary or secondary (codex).
   window: string;
   // The runner it was read from, by its id in GET /api/v0/runners. That
-  // runner may be retired since. Absent from an older service.
+  // runner may be retired since.
   runner?: string;
   // Its length, such as 300 or 10080. Absent when the vendor did not say.
   window_minutes?: number;
@@ -897,19 +855,6 @@ export interface DataSource {
   setTurnsAtOnce?(id: string, n: number | null): Promise<RunnerInfo>;
   // GET /api/v0/version: which build the service is. Read once.
   getVersion?(): Promise<VersionInfo>;
-  // GET /api/v0/openapi.json: whether the service steers a message to a
-  // running turn (data/steer.ts). Read once, beside the version.
-  steers?(): Promise<boolean>;
-  // Whether a turn names its machine, from the same description.
-  saysMachine?(): Promise<boolean>;
-  // Whether POST /api/v0/sessions takes the session's agent (data/sessionAgent.ts),
-  // from the same OpenAPI description. App reads it once, beside steers.
-  takesSessionAgent?(): Promise<boolean>;
-  // Whether the stream says every change of the turn list, the ons and the
-  // runners, and what the Machines page needs besides
-  // (data/listEvents.ts), from the OpenAPI description of the build that
-  // answers now. Asked each time the stream starts or comes back.
-  tellsLists?(): Promise<Told>;
   // GET /api/v0/sessions/{id}/messages/{message}: where a message stands
   // (data/steer.ts). null for an answer the cockpit cannot read.
   getMessage?(session: string, message: string): Promise<MessageState | null>;
@@ -922,8 +867,8 @@ export interface DataSource {
   // POST /api/v0/turns answered with.
   queuedTurn?(session: string, turn: string): Promise<QueuedTurn>;
   createAgent?(f: AgentCreate): Promise<SavedAgent>;
-  // GET /api/v0/packages?kind=agent: the agent packages; [] when the service
-  // has no packages route (404). GET /api/v0/packages/agent/{name}: one.
+  // GET /api/v0/packages?kind=agent: the agent packages.
+  // GET /api/v0/packages/agent/{name}: one.
   listAgentPackages?(): Promise<PackageSummary[]>;
   getAgentPackage?(name: string): Promise<AgentPackage>;
   // GET /api/v0/packages: every package Add can make, with what it needs.
@@ -933,16 +878,8 @@ export interface DataSource {
   packageText?(kind: string, name: string): Promise<string>;
   updateAgent?(id: string, f: AgentFields): Promise<SavedAgent>;
   removeAgent?(id: string): Promise<void>;
-  // A control that adds the person's own subscription to their runners'
-  // calls has these: the subscriptions (null when the service keeps none),
-  // a connect started with the harness's own login, its output with the
-  // token taken out, and a line typed into it.
+  // The plans and how much of each is used; null when the service keeps none.
   listSubscriptions?(): Promise<SubscriptionList | null>;
-  connectSubscription?(harness: string): Promise<ConnectView>;
-  getConnect?(harness: string): Promise<ConnectView>;
-  connectInput?(harness: string, line: string): Promise<void>;
-  // DELETE /api/v0/subscriptions/<harness>/connect: stop a running login.
-  cancelConnect?(harness: string): Promise<void>;
   // The secrets control keeps (/api/v0/secrets): null when the service keeps
   // none (404). A value is sent once and never read back. putSecret sends
   // If-None-Match: * without a version, If-Match with one; removeSecret
@@ -950,16 +887,13 @@ export interface DataSource {
   listSecrets?(): Promise<SecretStatus[] | null>;
   putSecret?(name: string, value: string, version?: string): Promise<SecretStatus>;
   removeSecret?(name: string, version: string): Promise<void>;
-  // The integrations (data/integrations.ts); null on a service without them.
-  integrations?(): Promise<IntegrationsApi | null>;
-  // The automations (data/automations.ts); null on a service without them.
-  automations?(): Promise<AutomationsApi | null>;
+  // The integrations (data/integrations.ts).
+  integrations?(): IntegrationsApi;
+  // The automations (data/automations.ts).
+  automations?(): AutomationsApi;
   // AgentBus's own keys and their lines (data/apiKeys.ts), for the API
-  // keys page and an agent's page. takesKeyPolicy and takesCosts: whether the
-  // service has them, from its OpenAPI description. createApiKey's reply holds
-  // the key's value, once.
-  takesKeyPolicy?(): Promise<boolean>;
-  takesCosts?(): Promise<boolean>;
+  // keys page and an agent's page. createApiKey's reply holds the key's value,
+  // once.
   listApiKeys?(): Promise<ApiKey[]>;
   ownApiKey?(): Promise<ApiKey>;
   createApiKey?(req: KeyRequest): Promise<MadeKey>;
@@ -989,12 +923,9 @@ export interface DataSource {
   // createWorkspace already made, so the folder is never re-checked there.
   createWorkspace?(req: SessionSetup): Promise<string>;
   startInWorkspace?(workspace: string, req: RunRequest): Promise<Started>;
-  // A service that finds a Direct agent's workspace itself (0.6.15,
-  // data/sessionStart.ts): the session from the agent and folder, then its
-  // first turn. opensOwnWorkspace says, from the OpenAPI description, whether
-  // the service does.
+  // The session from the agent and folder, whose workspace the service finds
+  // (data/sessionStart.ts), then its first turn.
   startSession?(req: RunRequest): Promise<Started>;
-  opensOwnWorkspace?(): Promise<boolean>;
   // agent names a saved agent: the turn runs on it, in the session's folder.
   sendMessage?(
     sessionId: string,
@@ -1007,16 +938,9 @@ export interface DataSource {
   // A source that can name sessions has this: a new title for one. Rejects
   // with an Error in the API's own words.
   renameSession?(sessionId: string, title: string): Promise<void>;
-  // Archive a session (true) or un-archive it (false). archiveRemoves says
-  // what an archive does. 'ok' when done, 'running' when
-  // the session has not finished a turn on this service yet (so it has no
-  // record to carry the flag). Rejects with the API's words.
-  archiveSession?(sessionId: string, archived: boolean): Promise<'ok' | 'running'>;
-  // Whether an archive removes the session's files
-  // (data/lifecycle.ts), from the OpenAPI description of the build that
-  // answers now. False: it only hides the session. Rejects when it is not
-  // known.
-  archiveRemoves?(): Promise<boolean>;
+  // Archive a session (true) or un-archive it (false). Rejects with the API's
+  // words.
+  archiveSession?(sessionId: string, archived: boolean): Promise<void>;
   // The session's session.archived and files.removed events, oldest first.
   // Rejects with the API's words.
   getArchiveEvents?(sessionId: string): Promise<CockpitEvent[]>;

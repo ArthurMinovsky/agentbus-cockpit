@@ -85,7 +85,6 @@ export function ownSignIn(agent: SavedAgent | string, machines: RunnerInfo[] | n
   const separate = typeof agent !== 'string' && agentHome(agent) === 'agent';
   const out: OwnSignIn = { yes: [], no: [], ineligible: [], checking: [], unknown: [], offline: [] };
   for (const r of machines) {
-    if (r.role === 'connector') continue;
     if (separate) {
       const login = homeLoginOf(r, agent);
       if (r.online) out[homeLoginState(login)].push(r.name);

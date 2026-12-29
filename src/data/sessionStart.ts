@@ -12,29 +12,19 @@ import { agentMode } from './agentMode';
 import { sessionAgentBody } from './sessionAgent';
 
 export const SESSION_START_API = {
-  // The body's schema in the OpenAPI description, and the field whose
-  // presence says the service opens the workspace itself.
-  schema: 'SessionRequest',
-  field: 'folder',
   // The folder fields: one folder, typed or listed, and its machine.
   folder: 'folder',
   folderRef: 'folder_ref',
   machine: 'machine',
 } as const;
 
-// Whether POST /api/v0/sessions takes the folder and picks the workspace.
-export function opensOwnWorkspace(openapi: unknown): boolean {
-  const schemas = (openapi as { components?: { schemas?: Record<string, { properties?: Record<string, unknown> }> } })?.components?.schemas;
-  return !!schemas?.[SESSION_START_API.schema]?.properties?.[SESSION_START_API.field];
+// Whether a new session is made with no workspace named: the service picks it
+// from the agent's mode. For an agent with none the workspace is made first.
+export function startsWithoutWorkspace(agent: SavedAgent | undefined): boolean {
+  return !!agentMode(agent);
 }
 
-// Whether a new session is made with no workspace named: the service picks
-// it from the agent's mode. For an agent with none the workspace is made first.
-export function startsWithoutWorkspace(serviceOpens: boolean, agent: SavedAgent | undefined): boolean {
-  return serviceOpens && !!agentMode(agent);
-}
-
-// The body of POST /api/v0/sessions on a service that picks the workspace:
+// The body of POST /api/v0/sessions where the service picks the workspace:
 // the session's agent and its one folder (typed, or listed), with no
 // workspace and no mode. The title and key are added by the caller.
 export function sessionStartBody(req: Omit<RunRequest, 'prompt'>): Record<string, unknown> {
