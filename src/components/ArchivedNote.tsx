@@ -3,8 +3,8 @@ import { SessionPlace } from '../types';
 import { archiveReason, ArchiveRead, removedWords } from '../data/lifecycle';
 
 // At the end of an archived session: why it was archived, what each machine
-// removed, and how it comes back. A direct one runs in the person's folder, so
-// it had no copy to remove, and often no home.
+// removed, and how it comes back. An archive before 0.7.7 removed the copy of a
+// Copy session too, and its line still says so.
 export const ArchivedNote: React.FC<{
   archive: ArchiveRead;
   last?: string;
@@ -26,12 +26,12 @@ export const ArchivedNote: React.FC<{
           {m.error && <span className="note bad">{removedWords(m) || m.kept ? '; ' : ''}not removed: {m.error}</span>}
         </div>
       ))}
-      {place !== 'direct' && said.length === 0 && <div>{facts.machines.length > 0 ? 'There was nothing to remove.' : 'No machine has removed its files yet.'}</div>}
-      <div>{comesBack(place !== 'copy' || said.some((m) => m.kept || m.error))}</div>
+      {place === 'none' && said.length === 0 && <div>{facts.machines.length > 0 ? 'There was nothing to remove.' : 'No machine has removed its files yet.'}</div>}
+      <div>{comesBack(place)}</div>
     </div>
   );
 };
 
-// same: it comes back to the folder or the copy it had. No new copy is made (0.7.7).
-const comesBack = (same: boolean) =>
-  same ? 'Unarchive it or send a message to bring it back.' : 'Its copy goes with the archive, and no new one is made. Unarchive it to read it in the list. To go on, start a new session.';
+// An old Copy session takes no message, so it comes back to read only.
+const comesBack = (place: SessionPlace) =>
+  place === 'copy' ? 'Unarchive it to read it in the list. To go on, start a new session.' : 'Unarchive it or send a message to bring it back.';

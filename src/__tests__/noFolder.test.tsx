@@ -23,22 +23,24 @@ const events = [
 afterEach(() => vi.unstubAllGlobals());
 
 async function open(row: Partial<SessionSummary>) {
+  const getCopyPast = vi.fn(async () => []);
   const base = liveReplay(events);
   const rows = async () => (await base.source.getSessions()).map((s) => ({ ...s, ...row }));
   const lr = liveReplay(events, {
     getSessions: rows,
+    getCopyPast,
     listRunners: async () => [{ id: NEON, machine: NEON, name: 'neon', role: 'runner', online: true, labels: [] }] as unknown as RunnerInfo[],
   } as Partial<DataSource>);
   const subscribe = lr.source.subscribe!;
   lr.source.subscribe = (cb, onSnapshot, onUp) => subscribe(cb, () => void rows().then((l) => onSnapshot?.(l)), onUp);
   const r = await render(<App dataSource={lr.source} />);
   await until(() => !!r.container.querySelector('#convo .tb'), 'the conversation');
-  return { r, c: r.container };
+  return { r, c: r.container, getCopyPast };
 }
 
 describe('a session with no folder', () => {
   it('says so in the header and the right panel, and shows no scratch path', async () => {
-    const { r, c } = await open({ noFolder: true, folder: undefined, runner: NEON });
+    const { r, c, getCopyPast } = await open({ noFolder: true, folder: undefined, runner: NEON });
     const where = c.querySelector('#c-head .c-where')!;
     expect(where.textContent).toBe('No folder');
     await until(() => where.getAttribute('title') === 'Works in scratch files on neon', 'the machine by name');
@@ -51,13 +53,16 @@ describe('a session with no folder', () => {
     await click(c.querySelector('#p-head .crumb[data-level="session"]'));
     expect(c.querySelector('.sess-kvs')!.textContent).toMatch(/FolderNo folder$/);
     expect(c.querySelector('#right')!.textContent).not.toContain(SCRATCH);
+    // It never had a copy, so nothing is read of one and its box stays open.
+    expect(getCopyPast).not.toHaveBeenCalled();
     expect(c.textContent).not.toMatch(/undefined/);
     r.unmount();
   });
 
   it('a session with a folder keeps its folder', async () => {
-    const { r, c } = await open({ folder: '/w/site', mode: 'direct', workspace: 'ws_1' });
+    const { r, c, getCopyPast } = await open({ folder: '/w/site', mode: 'direct', workspace: 'ws_1' });
     expect(c.querySelector('#c-head .c-where')!.textContent).toBe('site');
+    expect(getCopyPast).not.toHaveBeenCalled();
     r.unmount();
   });
 

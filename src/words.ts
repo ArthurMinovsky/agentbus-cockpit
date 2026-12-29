@@ -33,6 +33,14 @@ export const AGENT_HELP = {
 export const IN_FOLDER = 'It works in the folder itself, so its edits land there at once.';
 export const NEEDS_DIRECT = 'Saved in Copy mode, which is retired. To work on a folder, it must be switched to Direct.';
 export const TO_DIRECT = 'Switch to Direct';
+// Why an old Copy session takes no message, in the service's words
+// (queue.CopySessionRetired), which answers one with them too.
+export const copySessionRetired = (session: string) =>
+  'This session worked in a copy of your folder, and Copy is retired, so it takes no more turns. ' +
+  'Nothing was started and your folder is unchanged. ' +
+  "The copy is still on its machine's disk, where it was. " +
+  `To go on, start a new session and ask its agent to continue from session ${session}: ` +
+  'it works in a scratch of its own, or in the folder when you name it.';
 // With its box off, an agent in the folder itself has none.
 export const NO_BOX = 'With no box, its commands can write outside your folder.';
 

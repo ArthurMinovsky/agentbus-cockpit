@@ -73,8 +73,9 @@ button for it, so people using the cockpit never land there.
   to make one, from a harness or a package. Or press **Add** in **Packages**, which has general
   agents and ones with a role.
 - **+ New beside Sessions** starts a session: pick the agent and a folder on one of your machines.
-- **An agent works in your folder itself.** Its edits land there at once. AgentBus makes no new copy
-  of a folder any more (0.7.7). A copy made before goes on working: **Apply** brings its changes in.
+- **An agent works in your folder itself.** Its edits land there at once. Copy is
+  retired (0.7.7): a session that worked in a copy of your folder is still there to read, and takes no
+  more turns. Its copy stays on its machine's disk.
 - **An agent saved in Copy mode must be switched before it can work on a folder.** The agents list
   marks it. Press **Switch to Direct** there. It asks first, and the agent's key keeps its lines.
 - **Sessions lists the sessions you started, newest first.** The map also shows the ones your agents

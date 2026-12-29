@@ -24,6 +24,7 @@ import { waitWord } from '../data/waitWord';
 import { stateTone, stateWord, turnAtWork, turnState, TurnState } from '../data/turnState';
 import { AGENTBUS, Notice as AgentBusNotice, noticeAgent, noticeOf, noticeTitle } from '../data/notice';
 import { commandResult, deliveredResult, isCommandResult, isReplyCard } from '../data/replies';
+import { CopyPast } from '../data/copyPast';
 import { ArchiveRead } from '../data/lifecycle';
 import { ArchivedNote } from './ArchivedNote';
 import { agentTip } from './AgentsDialog';
@@ -31,7 +32,7 @@ import { ConfirmDialog } from './Dialog';
 import { KeyLinks, Notice } from './Notice';
 import { nameWords, stepTitle } from '../data/automations';
 import { RunLink } from './RunLink';
-import { NO_FOLDER, PRODUCT, SESSION, SESSIONS, STATE } from '../words';
+import { copySessionRetired, NO_FOLDER, PRODUCT, SESSION, SESSIONS, STATE } from '../words';
 import { formatDuration, formatWhen } from '../utils/format';
 import { commandsAfter } from '../data/shell';
 import { BackButton } from './BackButton';
@@ -173,6 +174,11 @@ interface ConvoColumnProps {
   // read-only between its turns. A "!" message now runs its line as a turn
   // of the shell agent in this session, shown as a command.
   commands?: ShellRun[];
+  // What was done with the copy of an old Copy session, shown as plain lines
+  // between its turns.
+  past?: CopyPast;
+  // Opens New session, which an old Copy session offers in place of a message.
+  onNewSession?: () => void;
   // Back to the Sessions column, on a narrow screen (src/columns.ts).
   onBack?: () => void;
   // True when the session is archived (hidden from the default list). The
@@ -211,7 +217,7 @@ export const ARCHIVE_RUNNING = 'This session has not finished a turn yet, so it 
 // Direct session runs in the person's folder, so nothing is said of a copy.
 const ARCHIVE_LINE: Record<SessionPlace, string> = {
   direct: 'It leaves the list. To bring it back, unarchive it.',
-  copy: 'It leaves the list, and its copy goes, with any work not applied, unless another open session shares the copy. Unarchive it to read it again. With no copy it takes no more turns.',
+  copy: 'It leaves the list. Its copy stays on its machine. Unarchive it to read it again.',
   none: 'It leaves the list, and its scratch files are lost, unless another open session shares them. To bring it back, unarchive it.',
 };
 export const archiveLine = (place: SessionPlace) => ARCHIVE_LINE[place];
@@ -223,13 +229,11 @@ export function goesWithLine(n: number, whole: boolean): string | undefined {
   return n === 0 ? undefined : n === 1 ? `1 ${SESSION} it opened goes with it.` : `${n} ${SESSIONS} it opened go with it.`;
 }
 
-// What Archive or Unarchive does, on hover. An archive from before 0.7.2
-// (facts null) removed nothing, so its session comes back as it was; so does
-// one whose copy stayed. No new copy is made for one that went (0.7.7).
+// What Archive or Unarchive does, on hover. An old Copy session comes back to
+// read only.
 function archiveTip(archived: boolean, place: SessionPlace, archive?: ArchiveRead): string {
   if (!archived) return archive ? archiveLine(place) : `Hide this ${SESSION} from the list (nothing is removed)`;
-  const same = !archive || place !== 'copy' || archive.facts === null || archive.facts?.machines.some((m) => m.kept || m.error);
-  return `Show this ${SESSION} in the list again${same ? '' : ', to read. With its copy gone it takes no more turns'}`;
+  return `Show this ${SESSION} in the list again${place === 'copy' ? ', to read' : ''}`;
 }
 
 // The name of the agent that ran a turn: its saved agent's, else its
@@ -261,7 +265,8 @@ export function refusalText(msg: string, agentId?: string, agentName?: string): 
 }
 
 // Where a session runs, for the label in its header: a Direct session's
-// folder (its last part, the whole on hover), Copy, or that it has no folder.
+// folder (its last part, the whole on hover), Copy for an old one, or that it
+// has no folder.
 // None when a Direct session names no folder.
 export function sessionWhere(place: SessionPlace, folder: string | undefined, machine?: string): { text: string; tip: string } | null {
   if (place === 'none') return { text: NO_FOLDER, tip: `Works in scratch files${machine ? ` on ${machine}` : ''}` };
@@ -1009,6 +1014,8 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   queuedTurns,
   onRename,
   commands,
+  past,
+  onNewSession,
   onBack,
   archived,
   onArchiveSession,
@@ -1454,8 +1461,10 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   const active = shownPending.filter((p) => p.state !== 'failed' && p.state !== 'delivered').length;
   const turnRunning = active > 0 || turnAtWork(lastState) || !!open;
   const why = !turnRunning && !resumable ? cannotContinue(session.turnsList) : null;
-  const canSend = !!onSend && why === null;
-  const footLine = why ?? (agentRemoved ? agentRemovedLine(session.id) : undefined);
+  // An old Copy session takes no more turns, whatever its row says.
+  const retired = place === 'copy' ? copySessionRetired(session.id) : undefined;
+  const canSend = !!onSend && why === null && !retired;
+  const footLine = retired ?? why ?? (agentRemoved ? agentRemovedLine(session.id) : undefined);
   // Stop shows on the running turn whenever it can be stopped, whatever its
   // status line says (starting, working, waiting on a background command or
   // on its asks, no live events yet). One condition:
@@ -1804,6 +1813,18 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
 
   // Each "!" command goes after the turn that started before it.
   const placed = commandsAfter(session.turnsList, commands ?? []);
+  const pastPlaced = commandsAfter(session.turnsList, past?.lines ?? []);
+  // What came after turn i (-1: before the first) and is no turn.
+  const between = (i: number) => (
+    <>
+      {placed.get(i)?.map((r) => <ShellEntry key={r.id} run={r} />)}
+      {pastPlaced.get(i)?.map((l) => (
+        <div key={l.id} className="note" data-past={l.id}>
+          {l.text} · <time dateTime={l.time}>{formatWhen(l.time)}</time>
+        </div>
+      ))}
+    </>
+  );
 
   // Waiting on: the commands this session's turns handed to AgentBus on a
   // service where a command is not yet an asked session (GET
@@ -1972,7 +1993,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
           ) : (
             <>
               {/* What came before the first turn, once the first turn is held. */}
-              {placed.get(-1)?.map((r) => <ShellEntry key={r.id} run={r} />)}
+              {between(-1)}
               {refusedAfter(0).map(pendingRow)}
             </>
           )}
@@ -1992,7 +2013,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                       {dropped}
                     </div>
                   )}
-                  {placed.get(ti)?.map((r) => <ShellEntry key={r.id} run={r} />)}
+                  {between(ti)}
                   {(agentCommands ?? []).filter((c) => c.turn === turn.id).map((c) => (
                     <CommandLine key={c.id} c={c} onStop={onStopCommand} />
                   ))}
@@ -2029,7 +2050,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                   replyAsk={facts?.ask}
                   register={registerTurn}
                 />
-                {placed.get(ti)?.map((r) => <ShellEntry key={r.id} run={r} />)}
+                {between(ti)}
                 {!shell &&
                   (agentCommands ?? []).filter((c) => c.turn === turn.id).map((c) => (
                     <CommandLine key={c.id} c={c} onStop={onStopCommand} />
@@ -2047,6 +2068,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
               <CommandLine key={c.id} c={c} onStop={onStopCommand} />
             ))}
           {shownPending.filter((p) => !(p.state === 'failed' && p.turnsAtSend < turnCount)).map(pendingRow)}
+          {past?.error && <div className="note bad">{past.error}</div>}
           {archived && archive && <ArchivedNote archive={archive} last={session.last} place={place} machineName={machineName} sessionName={(id) => sessionOf?.(id)?.title || id} />}
         </div>
       </div>
@@ -2126,7 +2148,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             dir="auto"
             ref={inputRef}
             rows={1}
-            placeholder={`Message ${nextName || agentName || 'the agent'}…`}
+            placeholder={retired ? `This ${SESSION} takes no more turns` : `Message ${nextName || agentName || 'the agent'}…`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -2150,9 +2172,14 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
             </button>
           </div>
         </form>
-        {onSend && (footLine || noSteer) && (
+        {(onSend || retired) && (footLine || noSteer) && (
           <div className="reply-foot">
             <span className="reply-why"><KeyLinks text={(footLine ?? noSteer)!} /></span>
+            {retired && onNewSession && (
+              <Button kind="link" className="reply-new" onClick={onNewSession}>
+                New session
+              </Button>
+            )}
           </div>
         )}
         {sendError && <Notice kind="error">{sendError}</Notice>}

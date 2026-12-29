@@ -38,6 +38,7 @@ import { RightPanel, usePanelTabs } from './components/RightPanel';
 import { recordFileName, saveRecord } from './data/exportRecord';
 import { SessionsColumn } from './components/SessionsColumn';
 import { ARCHIVE_KINDS, ARCHIVED, ArchiveSaid, eventSaid, saidAfter, useArchive, withSaid } from './data/lifecycle';
+import { useCopyPast } from './data/copyPast';
 import { FolderInfo, folderPaths, FoldersContext, rememberMachine } from './data/folders';
 import { ReplayDataSource } from './data/ReplayDataSource';
 import { applyList, countedIn, isNewerList, ListCursor, StreamedCost, streamedCost } from './data/sessionList';
@@ -79,6 +80,7 @@ import {
   TurnDetail,
   VersionInfo,
   TurnText,
+  placeOf,
 } from './types';
 
 // Whether page is a page of its own that the source has the routes for:
@@ -2018,6 +2020,10 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const selectedArchived = !!selectedRow && !!withSaid([selectedRow], settledSaid)[0].archived;
   const archive = useArchive(dataSource, removes && selectedArchived ? selectedSessionId : null, shownId === selectedSessionId ? null : shownId, `${archiveRev}/${reloadKey}`);
   const archiveRead = archive(selectedSessionId);
+  // What was done with the copy of an old Copy session.
+  const selectedCopy = !!selectedRow && placeOf(selectedRow) === 'copy' && !!dataSource.getCopyPast;
+  const copyPast = useCopyPast(dataSource, selectedCopy ? selectedSessionId : null, shownId === selectedSessionId ? null : shownId, reloadKey);
+  const pastRead = copyPast(selectedSessionId);
   // Whether all that draws the picked session whole is read: what the page
   // reads once, for the first one drawn (the agents and their sign-in, the
   // queue, what the service can do), and what is the session's own. A read
@@ -2033,6 +2039,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
   const ownRead =
     queuedTold &&
     !commands?.reading(selectedSessionId ?? '') &&
+    (!selectedCopy || pastRead.lines !== undefined || pastRead.error !== undefined) &&
     (!selectedArchived || removes === false || !dataSource.getArchiveEvents || archiveRead.facts !== undefined || archiveRead.error !== undefined) &&
     (!dataSource.getCommands || !mayHoldCommands || commandsBySession[selectedSessionId ?? ''] !== undefined);
   // One on screen already is only brought up to date, and one started from a
@@ -2543,6 +2550,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           onExport={exportSession}
           hidden={columns.narrow && columns.column !== 'convo'}
           commands={commandsBySession[sessionView.id]}
+          past={copyPast(sessionView.id)}
+          onNewSession={canStart ? () => setNewSession({ agent: savedAgents?.find((a) => a.id === own.id)?.id }) : undefined}
           onBack={() => columns.back('convo')}
         />
       ) : opening ? (

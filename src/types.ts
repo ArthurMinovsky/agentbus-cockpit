@@ -1004,6 +1004,9 @@ export interface DataSource {
   // from before AgentBus 0.5, oldest first, each as a ShellRun in the state
   // that event says. Rejects with an Error in the API's own words.
   getCommands?(sessionId: string): Promise<ShellRun[]>;
+  // What was done with the copy of an old Copy session (data/copyPast.ts), oldest
+  // first, as the record's events say it. Rejects with the API's words.
+  getCopyPast?(sessionId: string): Promise<CockpitEvent[]>;
   // A source that can name sessions has this: a new title for one. Rejects
   // with an Error in the API's own words.
   renameSession?(sessionId: string, title: string): Promise<void>;

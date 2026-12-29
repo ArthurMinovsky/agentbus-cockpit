@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The session lifecycle of 0.7.2: an archive removes the session's home and
-// copy, so it asks once; the archived session says what went and why; a
-// message brings it back; a removed agent's own home goes too. On an older
+// The session lifecycle of 0.7.2: an archive removes the session's files, so it
+// asks once; the archived session says what went and why; a message brings it
+// back, but not an old Copy session (0.7.7), whose copy stays where it is; a removed agent's own home goes too. On an older
 // service all of it is as it was (archive.test.tsx).
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -87,7 +87,7 @@ describe('Archive, where it removes files', () => {
     await flush();
     expect(s.archiveSession).not.toHaveBeenCalled();
     const line = s.ask()!.querySelector('.nd-note')!.textContent!;
-    expect(line).toBe('It leaves the list, and its copy goes, with any work not applied, unless another open session shares the copy. Unarchive it to read it again. With no copy it takes no more turns.');
+    expect(line).toBe('It leaves the list. Its copy stays on its machine. Unarchive it to read it again.');
     await click(s.ask()!.querySelector('.confirm-go'));
     await flush();
     expect(s.archiveSession.mock.calls).toEqual([['c1', true]]);
@@ -141,7 +141,7 @@ describe('Archive, where it removes files', () => {
     await flush();
     expect(s.ask()).toBeNull();
     expect(s.archiveSession.mock.calls).toEqual([['c1', true]]);
-    expect(s.btn().title).toBe('Show this session in the list again');
+    expect(s.btn().title).toBe('Show this session in the list again, to read');
     expect(s.note()).toBeNull();
     expect(s.getArchiveEvents).not.toHaveBeenCalled();
     s.r.unmount();
@@ -174,10 +174,10 @@ describe('An archived session', () => {
     s.r.unmount();
   });
 
-  it('with its copy gone, Unarchive brings it back to read, and no new copy is promised', async () => {
+  it('an old archive that removed its copy says so, and Unarchive brings it back to read', async () => {
     const s = await openArchived([archived(), removed(NEON, { copy: true })]);
-    expect(s.btn().title).toBe('Show this session in the list again, to read. With its copy gone it takes no more turns');
-    expect(s.note()!.textContent).toContain('Its copy goes with the archive, and no new one is made. Unarchive it to read it in the list. To go on, start a new session.');
+    expect(s.btn().title).toBe('Show this session in the list again, to read');
+    expect(s.note()!.textContent).toContain('removed its copyUnarchive it to read it in the list. To go on, start a new session.');
     // Unarchive removes nothing, so it does not ask.
     await click(s.btn());
     await flush();
@@ -186,17 +186,18 @@ describe('An archived session', () => {
     s.r.unmount();
   });
 
-  it('a copy that stayed says why, and the session comes back as it was', async () => {
+  it('a copy that stayed says why, and the session comes back to read', async () => {
     const s = await openArchived([archived(), removed(NEON, { home: true, kept: 'the copy stays: another session is open' })]);
     expect(s.note()!.textContent).toContain('removed its home; the copy stays: another session is open');
-    expect(s.note()!.textContent).toContain('Unarchive it or send a message to bring it back.');
-    expect(s.btn().title).toBe('Show this session in the list again');
+    expect(s.note()!.textContent).toContain('Unarchive it to read it in the list. To go on, start a new session.');
+    expect(s.btn().title).toBe('Show this session in the list again, to read');
     s.r.unmount();
   });
 
   it('reads again when a machine says what it removed, which is no activity of the session', async () => {
     const s = await openArchived([archived()]);
-    expect(s.note()!.textContent).toContain('No machine has removed its files yet.');
+    // An archive leaves an old copy alone, so none is waited for.
+    expect(s.note()!.textContent).not.toContain('No machine has removed its files yet.');
     const e = removed(NEON, { copy: true }, { time: after(30 * DAY) });
     s.set([archived(), e]);
     await act(async () => s.push(e));
@@ -226,10 +227,18 @@ describe('An archived session', () => {
     s.r.unmount();
   });
 
-  it('an archive from before 0.7.2 removed nothing: no note, and it comes back as it was', async () => {
+  it('a session with no folder waits for its machine to remove its files, and a message brings it back', async () => {
+    const s = await openArchived([archived()], { noFolder: true, mode: undefined, folder: undefined });
+    expect(s.note()!.textContent).toContain('No machine has removed its files yet.');
+    expect(s.note()!.textContent).toContain('Unarchive it or send a message to bring it back.');
+    expect(s.btn().title).toBe('Show this session in the list again');
+    s.r.unmount();
+  });
+
+  it('an archive from before 0.7.2 removed nothing: no note', async () => {
     const s = await openArchived([archived({ archive_why: undefined })]);
     expect(s.note()).toBeNull();
-    expect(s.btn().title).toBe('Show this session in the list again');
+    expect(s.btn().title).toBe('Show this session in the list again, to read');
     s.r.unmount();
   });
 });

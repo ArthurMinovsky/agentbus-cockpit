@@ -103,7 +103,7 @@ export const TickIcon: React.FC = () => <Check size={13} strokeWidth={2.5} aria-
 
 export const CloseIcon: React.FC = () => <X size={16} strokeWidth={2.2} aria-hidden="true" />;
 
-// ShieldIcon marks a session that runs in a copy of the folder.
+// ShieldIcon marks an old session that worked in a copy of the folder.
 export const ShieldIcon: React.FC = () => <ShieldCheck size={14} strokeWidth={1.8} aria-hidden="true" />;
 
 // LockIcon marks an archived session, hidden from the list.
@@ -147,8 +147,8 @@ export const CopyButton: React.FC<{ text: string; label?: string; copiedLabel?: 
   );
 };
 
-// What a copy session's shield says on hover.
-export const COPY_TIP = 'Copy: its edits land in a copy of the folder; apply them when ready';
+// What an old Copy session's mark says on hover.
+export const COPY_TIP = 'It worked in a copy of the folder. Copy is retired, so it takes no more turns.';
 
 type Glyph = React.ComponentType<{ size?: number; strokeWidth?: number; 'aria-hidden'?: 'true' }>;
 
