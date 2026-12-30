@@ -71,7 +71,7 @@ button for it, so people using the cockpit never land there.
 - **An agent is a saved setup:** a harness (Claude Code, Codex, Antigravity or OpenCode), how it
   reaches a model, the model, and a key that says what it may do. Press **+ New** beside **Agents**
   to make one, from a harness or a package. Or press **Add** in **Packages**, which has general
-  agents and ones with a role.
+  agents and ones with a role. An Antigravity agent is made from its package.
 - **+ New beside Sessions** starts a session: pick the agent and a folder on one of your machines.
 - **An agent works in your folder itself.** Its edits land there at once.
 - **Sessions lists the sessions you started, newest first.** The map also shows the ones your agents

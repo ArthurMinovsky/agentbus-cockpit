@@ -272,6 +272,54 @@ describe('the harness under From', () => {
   });
 });
 
+describe('Antigravity', () => {
+  const access = [{ kind: 'subscription', label: 'Subscription', models: [], any_model: true }];
+  const TOOLS = ['agy', 'claude', 'codex'].map((name) => ({ name, label: { agy: 'Antigravity', claude: 'Claude Code', codex: 'Codex' }[name], found: true, access }) as unknown as Harness);
+  const AGY: AgentPackage = { kind: 'agent', package: 'agy', version: 3, title: 'Antigravity', spec: { name: 'agy', harness: 'agy', access: 'subscription', mode: 'direct' } };
+  const OPEN: AgentPackage = { ...AGY, package: 'open', title: 'Open', spec: { ...AGY.spec, name: 'Open', harness: '$inputs.harness' }, inputs: { properties: { harness: { enum: ['agy', 'claude', 'codex'], default: 'agy' } } } };
+  const props = { loadHarnesses: async () => TOOLS, loadPackages: async () => [AGY, OPEN], readPackage: async (n: string) => (n === 'agy' ? AGY : OPEN) };
+  const saved = (harness: string, more: Partial<SavedAgent> = {}) => ({ id: 'a_1', name: 'Rex', harness, access: 'subscription', mode: 'direct', ...more }) as SavedAgent;
+  const from = async () => {
+    await click(q('[name="from"]'));
+    const all = [...document.querySelectorAll('[role="option"]')].map((o) => o.getAttribute('data-value'));
+    await click(q('[name="from"]'));
+    return all;
+  };
+  const tools = () => [...document.querySelectorAll('[data-harness]')].map((b) => b.getAttribute('data-harness'));
+
+  it('is no tool of a new agent, and is made from its package', async () => {
+    const { create } = await form(props);
+    expect(q('[name="from"]')!.textContent).toBe('Claude Code');
+    expect(await from()).toEqual(['harness:claude', 'harness:codex', 'package:agy', 'package:open']);
+    await choose(document, 'from', 'package:open');
+    expect([tools(), q('[data-harness][aria-checked="true"]')!.getAttribute('data-harness')]).toEqual([['claude', 'codex'], 'claude']);
+    await choose(document, 'from', 'package:agy');
+    expect(tools()).toEqual([]);
+    expect(await from()).toEqual(['harness:claude', 'harness:codex', 'package:agy', 'package:open']);
+    await submit();
+    expect(create.mock.calls[0][0]).toEqual({ from: { package: 'agy' }, name: 'Antigravity', mode: 'direct' });
+  });
+
+  it('is nothing a saved agent on another tool can be switched to', async () => {
+    await form({ ...props, edit: saved('claude') });
+    expect(await from()).toEqual(['harness:claude', 'harness:codex']);
+    unmountAll();
+    await form({ ...props, edit: saved('claude', { from: { package: 'open', version: 1 } }) });
+    expect(tools()).toEqual(['claude', 'codex']);
+  });
+
+  it('stays the tool of an agent that is on it, which saves as it was', async () => {
+    const updateAgent = vi.fn(async (_id: string, f: object) => ({ ...saved('agy'), ...f }) as SavedAgent);
+    await form({ ...props, edit: saved('agy'), updateAgent });
+    expect(q('[name="from"]')!.textContent).toBe('Antigravity');
+    await submit();
+    expect(updateAgent).toHaveBeenCalledWith('a_1', { name: 'Rex', harness: 'agy', access: 'subscription', description: '' });
+    unmountAll();
+    await form({ ...props, edit: saved('agy', { from: { package: 'agy', version: 3 } }) });
+    expect(q('[data-harness][aria-checked="true"]')!.textContent).toBe('Antigravity');
+  });
+});
+
 describe('a missing model key', () => {
   const FAKE = 'fake-value-0000';
   const words = Object.assign(new Error('the value must be one line'), { status: 400 });

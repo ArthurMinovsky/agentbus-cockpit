@@ -135,6 +135,9 @@ interface FormState {
 const holdsModel = (h: Harness) => !(h.access?.length && h.access.every((x) => x.kind === "none"));
 const usable = (h: Harness) =>
   holdsModel(h) && !h.disabled && (h.access ?? []).some((x) => !x.disabled);
+// Antigravity runs on Linux alone. Its package says so and an agent made by hand
+// cannot, so an agent gets it from its package only: no screen offers it as a tool.
+const packageOnly = (h: Harness) => h.name === "agy";
 const accessesOf = (h?: Harness): AccessOption[] => h?.access ?? [];
 const firstAccess = (h?: Harness) => accessesOf(h).find((x) => !x.disabled);
 
@@ -169,7 +172,7 @@ function startModel(acc: AccessOption | undefined): string {
 }
 
 function freshForm(harnesses: Harness[]): FormState {
-  const h = harnesses.find(usable);
+  const h = harnesses.find((x) => usable(x) && !packageOnly(x));
   const acc = firstAccess(h);
   return {
     harness: h?.name ?? "",
@@ -224,7 +227,7 @@ const ownVendor = (access?: string) => access === "subscription" || access === "
 // harness: the one picked, in place of the choice's first.
 function formFrom(p: AgentPackage | null, hs: Harness[], harness?: string): FormState {
   const f = freshForm(hs);
-  const first = (p ? startsOf(p, "harness") : []).map((n) => hs.find((x) => x.name === n && usable(x))).find(Boolean) ?? hs.find((x) => x.name === f.harness);
+  const first = (p ? startsOf(p, "harness") : []).map((n) => hs.find((x) => x.name === n && usable(x) && (!packageOnly(x) || p?.spec.harness === n))).find(Boolean) ?? hs.find((x) => x.name === f.harness);
   const h = hs.find((x) => x.name === harness) ?? first;
   const acc = accessFor(p, h);
   Object.assign(f, { harness: h?.name ?? "", access: acc?.kind ?? "", model: startModel(acc) });
@@ -600,7 +603,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   // From: the harnesses, then the packages. A package that leaves its harness
   // open, or names one that does not work here, has the harness under it.
   const madeFrom = edit ? madeFromOf(edit) : null;
-  const offeredHarnesses = hs.filter((h) => holdsModel(h) && (!h.disabled || h.name === form?.harness));
+  // An agent that is on a package's own harness already keeps it in sight.
+  const offeredHarnesses = hs.filter((h) => holdsModel(h) && (!h.disabled || h.name === form?.harness) && (!packageOnly(h) || h.name === edit?.harness));
   const notHere = `Not installed where ${PRODUCT} runs`;
   const grouped = packages.list.length > 0;
   const fromOptions: Option[] = [
