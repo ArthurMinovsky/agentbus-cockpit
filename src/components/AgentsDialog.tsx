@@ -1,13 +1,13 @@
-import { anySet, ApiKey, ApiKeysApi, BoxAt, boxChange, boxless, isStale, KeyPolicy, LinesAt, linesNow, NOTHING_SET, policyWords, samePolicy, SetLines } from '../data/apiKeys';
+import { anySet, ApiKey, ApiKeysApi, isStale, KeyPolicy, linesNow, NOTHING_SET, policyWords, samePolicy, SetLines } from '../data/apiKeys';
 import { AgentKey, notListed, useAgentKey } from './ApiKeys';
 import React, { useEffect, useId, useRef, useState } from "react";
-import { Button, Combo, ComboChoice, FieldLabel, Option, Seg, Select, Switch } from "./Controls";
+import { Button, Combo, ComboChoice, FieldLabel, Option, Seg, Select } from "./Controls";
 import { Dialog, DialogActions, DialogBody } from "./Dialog";
 import { KeyLinks, Loading, Notice, WithCode } from "./Notice";
-import { accessHelp, accessLabel, AGENT_HELP, harnessName, IN_FOLDER, KEPT, NO_BOX, PRODUCT } from "../words";
-import { agentMode, BOX_WORD, DEFAULT_AGENT_MODE } from "../data/agentMode";
-import { agentHome, DEFAULT_AGENT_HOME, HOME_WORD } from "../data/agentHome";
-import { AccessOption, AgentBox, AgentFields, AgentHome, Harness, ModelList, RunnerInfo, SavedAgent, SecretStatus, WorkspaceMode } from "../types";
+import { accessHelp, accessLabel, AGENT_HELP, harnessName, IN_FOLDER, KEPT, PRODUCT } from "../words";
+import { agentMode, DEFAULT_AGENT_MODE } from "../data/agentMode";
+import { loginToBe } from "../data/agentHome";
+import { AccessOption, AgentFields, Harness, ModelList, RunnerInfo, SavedAgent, SecretStatus, WorkspaceMode } from "../types";
 import { Status } from "./Icons";
 import { MODEL_KEYS, modelKeyLabel, modelSecret } from "../data/modelKeys";
 import { CHANGED_ELSEWHERE, SecretField, SecretSave } from "./SecretField";
@@ -22,9 +22,9 @@ import { readRoleFile } from "../data/roleFile";
 // never changes what is above it. From (a harness, or a package; on edit Harness),
 // Name (it follows From until the person types one), Access (only what that harness
 // offers) with what is wrong with it, Model, Description, Setup and what its key
-// may. Setup holds whether it runs in a box and its home (data/agentHome.ts; set on
-// create, a fact on edit). Its mode (data/agentMode.ts) is no choice, so one line
-// says where a Direct one works. A saved agent keeps its own. Only what works
+// may. Its mode (data/agentMode.ts) is no choice, so Setup is one line that says where
+// a Direct one works. Its box and its home are AgentBus's to decide: the form neither
+// offers nor sends them, so a saved agent keeps its own. Only what works
 // is offered: a harness or an access the service marks not available is left out. Its
 // help follows the one rule of PRINCIPLES (words.ts AGENT_HELP). The agents themselves
 // are listed in the left column
@@ -49,8 +49,8 @@ interface AgentsDialogProps {
   // of it. saveSecret saves one that is not, as the Models page does.
   secrets?: SecretStatus[] | null;
   saveSecret?: Pick<SecretSave, "put" | "onSaved" | "onStale">;
-  // The machines and what each reports of its CLIs' own sign-ins: an agent
-  // on a plan uses its tool's own sign-in on the machine that runs the turn.
+  // The machines and what each reports of its CLIs' own logins, for an agent
+  // whose turns use the tool's own login on the machine.
   machines?: RunnerInfo[];
   // The agent on edit was changed elsewhere since the form opened.
   stale?: boolean;
@@ -118,15 +118,11 @@ interface FormState {
   set: Partial<Record<"access" | "model" | "description", boolean>>;
   // What the agent is for, in a few words. Optional.
   description: string;
-  // The box it asks for. Empty, the box, for a new agent.
-  box: AgentBox;
-  // Whose setup it uses: set when it is made, fixed after.
-  home: AgentHome;
   // What the person did to its key's lines.
   lines: SetLines;
   // What a half-done save did to the key: its lines as they were, and as it left
   // them. While the key holds the latter, the form works on from the former.
-  wrote?: { from: LinesAt; to: LinesAt };
+  wrote?: { from: KeyPolicy; to: KeyPolicy };
   // The key's save went through, and the agent's did not.
   keySaved?: boolean;
   // The key could not be read after it changed. The next save starts by reading it.
@@ -186,21 +182,15 @@ function freshForm(harnesses: Harness[]): FormState {
     named: false,
     set: {},
     description: "",
-    box: "",
-    home: DEFAULT_AGENT_HOME,
     lines: NOTHING_SET,
   };
 }
 
 // The mode a new agent is sent with: its package's own, else Direct.
-const newMode = (p: AgentPackage | null): BoxAt["mode"] => {
+const newMode = (p: AgentPackage | null): WorkspaceMode => {
   const mode = p && given(p, "mode");
   return mode ? (mode as WorkspaceMode) : DEFAULT_AGENT_MODE;
 };
-
-// The box and the mode a saved agent has. It may have no mode: it works in its
-// workspace's.
-const boxOf = (a?: SavedAgent): BoxAt => ({ box: a?.box ?? "", mode: agentMode(a) ?? "" });
 
 function formOf(a: SavedAgent): FormState {
   return {
@@ -213,8 +203,6 @@ function formOf(a: SavedAgent): FormState {
     // All of a saved agent is as a person set it.
     set: { access: true, model: true, description: true },
     description: a.description ?? "",
-    box: a.box ?? "",
-    home: agentHome(a),
     lines: NOTHING_SET,
   };
 }
@@ -404,8 +392,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
     setForm((cur) => cur && { ...cur, ...patch, set: { ...cur.set, ...Object.fromEntries(Object.keys(patch).map((k) => [k, true])) } });
   const move = (to: { harness?: string; access?: string }) => setForm((cur) => cur && moved(cur, pkg, pkg, hs, { harness: cur.harness, ...to }));
 
-  // The name, Setup, the box and what was set of its key are not a package's to
-  // give, so a pick leaves them.
+  // The name and what was set of its key are not a package's to give, so a pick
+  // leaves them.
   const fillFrom = (p: AgentPackage | null, harness?: string) => {
     setPkg(p);
     setRoleError(null);
@@ -434,20 +422,20 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
 
   // Its key's lines: what it holds, or for a new agent what it gets when none
   // are sent, then what the person did.
-  const mode = edit ? boxOf(edit).mode : newMode(pkg);
+  // A saved agent may have no mode: it works in its workspace's.
+  const mode = edit ? agentMode(edit) : newMode(pkg);
   // Where the form's lines start, for a key that holds these: as they were before
   // its own half-done save, unless someone changed them since.
-  const startOf = (held: KeyPolicy): LinesAt =>
-    !form?.wrote ? { policy: held, at: boxOf(edit) } : samePolicy(held, form.wrote.to.policy) ? form.wrote.from : { policy: held, at: form.wrote.to.at };
-  const base = editing ? startOf(key.k?.policy ?? {}) : { policy: pkg?.needs?.policy ?? {}, at: boxOf() };
+  const startOf = (held: KeyPolicy): KeyPolicy => (form?.wrote && samePolicy(held, form.wrote.to) ? form.wrote.from : held);
+  const base = editing ? startOf(key.k?.policy ?? {}) : (pkg?.needs?.policy ?? {});
   const set = form?.lines ?? NOTHING_SET;
-  const now: BoxAt = { box: form?.box ?? edit?.box ?? "", mode };
-  const lines = linesNow(set, base, now);
+  // Whether its turns may run with no box, which a line on permissions has to skip.
+  const noBox = !!edit?.box && mode !== "copy";
+  const lines = linesNow(set, base, noBox);
   // The lines it is to hold, when they are not what it would hold anyway.
-  const wanted: KeyPolicy | null = "policy" in lines && !samePolicy(lines.policy, base.policy) ? lines.policy : null;
+  const wanted: KeyPolicy | null = "policy" in lines && !samePolicy(lines.policy, base) ? lines.policy : null;
   // What the person did changes the key's lines, so it takes a key that was read.
-  const boxChanged = boxChange(base.at, now) !== undefined;
-  const needsKey = !!edit?.key_id && !!keys && (anySet(set) || boxChanged);
+  const needsKey = !!edit?.key_id && !!keys && anySet(set);
   const keyWaits = needsKey && !key.read && !key.error;
 
   // The harnesses a package that leaves its harness open takes. One that names a
@@ -461,12 +449,9 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       harness: f.harness,
       access: f.access,
     };
-    // Home is sent on create only: the service refuses a change on PUT. So is the
-    // mode, which a create needs: the service keeps what a PUT leaves out.
-    if (!editing) out.home = f.home;
+    // The mode is sent on create only, which needs it: the service keeps what a PUT
+    // leaves out. So it keeps the box and the home, which are never sent.
     if (!editing && mode) out.mode = mode;
-    // An edit sends the box only when it is not what the agent has.
-    if (f.box !== (edit?.box ?? "")) out.box = f.box;
     if (f.model.trim()) out.model = f.model.trim();
     // On an edit an empty description is sent, so it clears a stored one;
     // a new agent sends one only when given.
@@ -540,13 +525,13 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
     };
     // Writes k as the form has its lines, worked out from where they start, if it
     // does not hold them. What it did, or null.
-    const writeKey = async (k: ApiKey, from: LinesAt): Promise<FormState["wrote"] | null> => {
-      const next = linesNow(set, from, now);
+    const writeKey = async (k: ApiKey, from: KeyPolicy): Promise<FormState["wrote"] | null> => {
+      const next = linesNow(set, from, noBox);
       if (!("policy" in next) || samePolicy(next.policy, k.policy!)) return null;
       const put = await keys!.update(k.id, k.version ?? 1, next.policy);
       keyWarnings.current = put.warnings ?? [];
       key.setKey(put);
-      return { from, to: { policy: put.policy ?? next.policy, at: now } };
+      return { from, to: put.policy ?? next.policy };
     };
     try {
       const k = key.k;
@@ -660,8 +645,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   const fromHelp = editing ? undefined : AGENT_HELP.from;
   // Access, and what is wrong with it. One access is no choice, so only a fault shows.
   const offers = accessesOf(harness).filter((x) => !x.disabled || x.kind === form?.access);
-  // Advice about the person's CLI does not apply to a separate home.
-  const signIn = form && form.home === "person" && usesOwnLogin(access) ? signInFault(form.harness, hName, machines) : null;
+  // Advice about the tool's own login, only for an agent whose turns use it.
+  const signIn = form && usesOwnLogin(access) && loginToBe(form, edit) === "machine" ? signInFault(form.harness, hName, machines) : null;
   const keyVendor = openRouter ? "openrouter" : apiKey ? access?.key_name : undefined;
   const stored = secrets?.find((x) => keyVendor && x.name === modelSecret(keyVendor));
   const noKey = !!secrets && !!keyVendor && !(stored?.set && !stored.unusable);
@@ -678,9 +663,6 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       </Button>
     </Notice>
   );
-
-  // An agent whose box is its asker's has that as a choice too.
-  const askersBox = edit?.box === "asker";
 
   // While a save is in flight nothing closes: its answer would land on
   // whatever came next.
@@ -881,50 +863,12 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                   {roleBusy && <span className="nd-note">Reading…</span>}
                   {roleError && <Notice kind="error" role="alert">{roleError}</Notice>}
                 </div>
-                <div className="nd-field ad-setup" role="group" aria-label="Setup">
-                  <FieldLabel name="Setup" />
-                  {mode === "direct" && <span className="nd-note ad-mode">{IN_FOLDER}</span>}
-                  {/* In a copy the box always stays, so there is only an ask to take back. The
-                      agent's own ask keeps the control in place once it is taken back. */}
-                  {(mode !== "copy" || form.box || edit?.box) &&
-                    (askersBox ? (
-                      <div className="under">
-                        <FieldLabel name="Box" />
-                        <Seg
-                          label="Box"
-                          help={(["", "asker", "none"] as const).map((b) => `${BOX_WORD[b]}: ${AGENT_HELP.boxes[b]}`).join(" ")}
-                          dataKey="box"
-                          value={form.box}
-                          options={(["asker", "", "none"] as const).map((b) => ({ value: b, label: BOX_WORD[b], title: AGENT_HELP.boxes[b] }))}
-                          onChange={(v) => update({ box: v as AgentBox })}
-                        />
-                      </div>
-                    ) : (
-                      <div className="may-row box-row">
-                        <Switch name="box" label="Runs in a box" title={AGENT_HELP.box} on={form.box !== "none"} onChange={(v) => update({ box: v ? "" : "none" })} />
-                      </div>
-                    ))}
-                  {boxless(now) && (
-                    <Notice kind="warn" className="box-warn">
-                      {NO_BOX}
-                    </Notice>
-                  )}
-                  <div className="under">
-                    <FieldLabel name="Home" help={AGENT_HELP.homeFixed} />
-                    {editing ? (
-                      <span className="ad-fixed" title={AGENT_HELP.homes[form.home]}>{HOME_WORD[form.home]}</span>
-                    ) : (
-                      <Seg
-                        label="Home"
-                        help={AGENT_HELP.home}
-                        dataKey="home"
-                        value={form.home}
-                        options={(["person", "agent"] as const).map((h) => ({ value: h, label: HOME_WORD[h], title: AGENT_HELP.homes[h] }))}
-                        onChange={(v) => update({ home: v as AgentHome })}
-                      />
-                    )}
+                {mode === "direct" && (
+                  <div className="nd-field ad-setup" role="group" aria-label="Setup">
+                    <FieldLabel name="Setup" />
+                    <span className="nd-note ad-mode">{IN_FOLDER}</span>
                   </div>
-                </div>
+                )}
                 {keys && (!editing || edit?.key_id) && (
                   <AgentKey
                     at={key}
@@ -932,7 +876,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                     lines={lines}
                     onMay={(action, may) => setForm((cur) => cur && { ...cur, lines: { ...cur.lines, may: { ...cur.lines.may, [action]: may } } })}
                     said={error}
-                    onText={(text) => setForm((cur) => cur && { ...cur, lines: { typed: { text, over: cur.lines.typed?.over ?? base.policy, at: { box: cur.box, mode } }, may: {} } })}
+                    onText={(text) => setForm((cur) => cur && { ...cur, lines: { typed: { text, over: cur.lines.typed?.over ?? base }, may: {} } })}
                   />
                 )}
                 {!keyMoved && typedOver}
@@ -942,7 +886,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
               {/* Not when what changed is this form's own save. */}
               {stale && !busy && (
                 <Notice kind="warn" className="ad-stale" role="status">
-                  Changed elsewhere since you opened it. Saving writes what this form holds, but not a box you left as it was.
+                  Changed elsewhere since you opened it. Saving writes what this form holds.
                 </Notice>
               )}
               {error && (
@@ -959,7 +903,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
               {keyMoved && key.k && (typedOver || (
                 <Notice kind="warn" className="key-stale">
                   Its lines now, version {key.k.version}: {policyWords(key.k.policy).join(" ")}{" "}
-                  {form.lines.typed ? "The lines you typed take their place." : anySet(form.lines) ? "The switches you set go on top." : boxChanged && "Your change of the box goes on top."}
+                  {form.lines.typed ? "The lines you typed take their place." : anySet(form.lines) && "The switches you set go on top."}
                 </Notice>
               ))}
               <DialogActions>
@@ -1000,22 +944,21 @@ export const AgentSaved: React.FC<{ agent: SavedAgent; onClose: () => void }> = 
   </Dialog>
 );
 
-// What is wrong with the sign-in of an agent on a plan, as the machines report it,
-// with how to put it right: its tool's own sign-in on each machine that runs turns.
-// Nothing while it is signed in on one, or a machine has not said yet. fault:
-// false where nothing can check it, which is not the same as not signed in.
+// What is wrong with the tool's own login, for an agent whose turns use it, as the
+// machines report it, with how to put it right. Nothing while it is logged in on one, or a machine has not said yet. fault:
+// false where nothing can check it, which is not the same as not logged in.
 function signInFault(harness: string, name: string, machines?: RunnerInfo[]): { text: string; fault: boolean } | null {
   const own = ownSignIn(harness, machines);
   if (!own || own.yes.length > 0) return null;
   const on = (l: string[]) => l.join(", ");
-  if (own.no.length > 0) return { fault: true, text: `Sign in to ${name} on ${on(own.no)}.` };
-  // Signed in, with an account the vendor says cannot use the tool.
+  if (own.no.length > 0) return { fault: true, text: `Log in to ${name} on ${on(own.no)}.` };
+  // Logged in, with an account the vendor says cannot use the tool.
   if (own.ineligible.length > 0) return { fault: true, text: `On ${on(own.ineligible)}, ${ineligibleWords(harness)}.` };
   if (own.checking.length > 0) return null;
   // No status command the runner reads.
-  if (own.unknown.length > 0) return { fault: false, text: `Can't check ${name}'s sign-in on ${on(own.unknown)}.` };
-  if (own.offline.length > 0) return { fault: true, text: `Bring ${on(own.offline)} online, or sign in to ${name} on another machine.` };
-  return { fault: false, text: `Can't check ${name}'s sign-in.` };
+  if (own.unknown.length > 0) return { fault: false, text: `Can't check ${name}'s login on ${on(own.unknown)}.` };
+  if (own.offline.length > 0) return { fault: true, text: `Bring ${on(own.offline)} online, or log in to ${name} on another machine.` };
+  return { fault: false, text: `Can't check ${name}'s login.` };
 }
 
 // MissingKey is the model key an agent on a key needs, when none is stored or the

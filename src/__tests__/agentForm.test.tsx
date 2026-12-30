@@ -129,13 +129,13 @@ describe('the help', () => {
     await form({ readPackage: async () => DIRECT_REVIEWER });
     await choose(document, 'from', 'package:reviewer');
     const labels = [...document.querySelectorAll('.agent-form .ad-set span[title]')].filter((x) => !x.matches('.nd-seg'));
-    expect(labels.map((l) => l.textContent)).toEqual(['From', 'Name', 'Model (optional)', 'Home', 'Its key may']);
+    expect(labels.map((l) => l.textContent)).toEqual(['From', 'Name', 'Model (optional)', 'Its key may']);
     // Every choice says itself: each option its own, or the group for all.
     const options = [...document.querySelectorAll('.agent-form [role="radio"]')];
-    expect(options.length).toBeGreaterThan(8);
+    expect(options.length).toBeGreaterThan(6);
     for (const o of options) expect(title(o) ?? title(o.parentElement), o.textContent!).toBeTruthy();
     const switches = [...document.querySelectorAll('.agent-form [role="switch"]')];
-    expect(switches).toHaveLength(5);
+    expect(switches).toHaveLength(4);
     for (const s of switches) expect(title(s)!.length).toBeGreaterThan(20);
     // An input's help is its placeholder.
     for (const name of ['name', 'model', 'description']) expect((field(name) as HTMLInputElement).placeholder, name).toBeTruthy();
@@ -157,7 +157,6 @@ describe('the help', () => {
     expect(described('[name="name"]')).toBe('What the agent is called. It follows From until you type one.');
     expect(described('[aria-label="Access"]')).toContain('How it reaches its model');
     expect(described('[name="model"]')).toContain('type a model id');
-    expect(described('[aria-label="Home"]')).toContain('cannot change after');
     expect(described('.may-list')).toContain('What its key allows');
   });
 
@@ -166,21 +165,19 @@ describe('the help', () => {
     expect(document.querySelector('.agent-form')!.outerHTML).not.toContain('It follows From');
     expect(title(q('[name="from"]'))).toBe('The tool that runs the agent.');
     expect(described('[name="from"]')).toBe('The tool that runs the agent.');
-    expect(title(q('.ad-fixed'))).toBe('Its turns use a home of its own, with its own sign-in.');
   });
 });
 
 describe('Setup', () => {
   it.each([undefined, { id: 'a_1', name: 'Rex', harness: 'claude', access: 'subscription', mode: 'direct' } as SavedAgent])(
-    'holds where it works, the box and the home, in that order, between Description and the key: %#',
+    'holds where it works and nothing to choose, between Description and the key: %#',
     async (edit) => {
       await form(edit && { edit: { ...edit, key_id: ROOT.id } });
       const setup = q('[role="group"][aria-label="Setup"]')!;
       expect(setup.previousElementSibling!.querySelector('[name="description"]')).not.toBeNull();
       expect(setup.nextElementSibling!.classList).toContain('agent-key');
-      expect([...setup.children].map((x) => x.querySelector('[role="radiogroup"], [role="switch"], .ad-fixed')?.textContent ?? x.textContent)).toEqual([
-        'Setup', 'It works in the folder itself, so its edits land there at once.', 'Runs in a box', edit ? 'Mine' : "MineThe agent's own",
-      ]);
+      expect([...setup.children].map((x) => x.textContent)).toEqual(['Setup', 'It works in the folder itself, so its edits land there at once.']);
+      expect(setup.querySelector('button, input, select, [role]')).toBeNull();
     },
   );
 });
@@ -195,8 +192,7 @@ describe('a choice', () => {
 
   it.each([
     ['access', '[data-access="api"]'], ['access', '[data-access="openrouter"]'], ['harness', '[data-harness="codex"]'],
-    ['box', '[name="box"]'],
-    ['switch', '[name="may-write"]'], ['view', '[data-view="lines"]'], ['setup', '[data-home="agent"]'],
+    ['switch', '[name="may-write"]'], ['view', '[data-view="lines"]'],
   ])('of %s changes nothing above it: %s', async (_what, sel) => {
     await form({ readPackage: async () => DIRECT_REVIEWER, secrets: [], saveSecret: { put: vi.fn(), onSaved: vi.fn(), onStale: vi.fn() } });
     await choose(document, 'from', 'package:reviewer');
@@ -221,7 +217,7 @@ describe('a change of From', () => {
     expect([value('model'), value('description')]).toEqual(['', '']);
     expect(q('[name="may-send"]')!.getAttribute('aria-checked')).toBe('true');
     await submit();
-    expect(create.mock.calls[0][0]).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(create.mock.calls[0][0]).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
   });
 
   it('keeps each field the person set, and fills the others from the new package', async () => {
@@ -276,22 +272,6 @@ describe('the harness under From', () => {
   });
 });
 
-describe('the box', () => {
-  it('is on, with its switch for a Direct agent, and says the risk only while it is off', async () => {
-    await form();
-    const setup = () => q('.ad-setup')!;
-    expect(setup().querySelector('[name="box"]')!.getAttribute('aria-checked')).toBe('true');
-    expect(q('.box-warn')).toBeNull();
-    await click(q('[name="box"]'));
-    expect(setup().querySelector('.box-warn')!.textContent).toBe('With no box, its commands can write outside your folder.');
-    // Turned off, it stays in sight for a package that works in a copy: it would be sent.
-    await choose(document, 'from', 'package:reviewer');
-    expect(q('.box-warn')).toBeNull();
-    await click(q('[name="box"]'));
-    expect(q('[name="box"]')).toBeNull();
-  });
-});
-
 describe('a missing model key', () => {
   const FAKE = 'fake-value-0000';
   const words = Object.assign(new Error('the value must be one line'), { status: 400 });
@@ -311,7 +291,7 @@ describe('a missing model key', () => {
     await again({ secrets: [{ name: 'model/anthropic', set: true }], saveSecret: save });
     expect(key()).toBeNull();
     await submit();
-    expect(create.mock.calls[0][0]).toEqual({ name: 'Claude Code', harness: 'claude', access: 'api', mode: 'direct', home: 'person' });
+    expect(create.mock.calls[0][0]).toEqual({ name: 'Claude Code', harness: 'claude', access: 'api', mode: 'direct' });
   });
 
   it('typed and not saved holds Create with one line, which goes once it is saved', async () => {

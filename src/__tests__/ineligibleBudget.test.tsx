@@ -82,22 +82,23 @@ describe('agy ineligible, as a sign-in', () => {
       updateAgent={vi.fn()}
       onClose={() => undefined}
       machines={machines}
+      edit={{ ...agy, mode: 'direct', home: 'person' }}
       loadModels={async () => ({ harness: 'agy', access: 'subscription', models: [], source: 'fixed' }) as ModelList}
     />
   );
 
-  it('the New agent form says not eligible, on which machine', async () => {
+  it("the form of one that uses the tool's own login says not eligible, on which machine", async () => {
     const r = await render(dialog([agyMachine('ineligible')]));
     await flush();
     expect(document.querySelector('.form-warn.sign-in-fault')!.textContent).toBe('On mac, not eligible: verify this Google account.');
     r.unmount();
   });
 
-  it("the New agent form says can't check for a tool with no status", async () => {
+  it("that form says can't check for a tool with no status", async () => {
     const r = await render(dialog([agyMachine('unknown', 'no_status_command')]));
     await flush();
     // Not a fault: a plain line.
-    expect(document.querySelector('.nd-note.sign-in-fault')!.textContent).toBe("Can't check Antigravity's sign-in on mac.");
+    expect(document.querySelector('.nd-note.sign-in-fault')!.textContent).toBe("Can't check Antigravity's login on mac.");
     r.unmount();
   });
 

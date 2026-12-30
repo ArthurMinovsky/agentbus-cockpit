@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 0.7.4: the lines on a key decide, and nothing waits for a person. What a save
-// did to an agent's key is shown, the box is asked for only on purpose, a
+// did to an agent's key is shown, the box is no choice, a
 // refusal links to its key, an old record that names what is gone still shows,
 // and what was typed is not lost when another page or row opens.
 import { act } from 'react';
@@ -141,45 +141,20 @@ describe("what a save did to an agent's key", () => {
 });
 
 describe('running with no box', () => {
-  const box = (c: HTMLElement) => c.querySelector('[name="box"]')!;
-
-  it('is asked for by turning the box off; on, as for a new agent, names no box', async () => {
-    const s = service();
-    const c = await open('/agents');
-    await click(c.querySelector('.add-agent'));
-    expect(box(c).textContent).toBe('Runs in a box');
-    expect(box(c).getAttribute('aria-checked')).toBe('true');
-    await submit(c);
-    await click(c.querySelector('.add-agent'));
-    await click(box(c));
-    await submit(c);
-    expect(sent(s, 'POST /agents').map((x) => x.body!.box)).toEqual([undefined, 'none']);
-    expect(sent(s, 'POST /agents')[0].body).not.toHaveProperty('box');
-  });
-
-  it('is taken back with an empty box, and an edit that leaves it alone sends none to an agent in the box', async () => {
+  it('is no choice: a new agent and an edit name no box, and a saved agent says it has none', async () => {
     const s = service();
     s.agents = [{ ...BUILDER, box: 'none' }];
-    let c = await open('/agents');
-    expect(c.querySelector('[data-agent="a_b"]')!.textContent).toContain('Direct, no box');
-    await click(c.querySelector('[data-agent="a_b"] .act-edit'));
-    expect(box(c).getAttribute('aria-checked')).toBe('false');
-    await click(box(c));
-    await submit(c);
-    unmountAll();
-    s.agents = [BUILDER];
-    c = await open('/agents');
-    await click(c.querySelector('[data-agent="a_b"] .act-edit'));
-    await submit(c);
-    expect(sent(s, 'PUT /agents/a_b').map((x) => x.body!.box)).toEqual(['', undefined]);
-  });
-
-  it('is not offered in a copy, where the box stays', async () => {
-    service().agents = [{ ...BUILDER, mode: 'copy' }];
     const c = await open('/agents');
+    expect(c.querySelector('[data-agent="a_b"]')!.textContent).toContain('Direct, no box');
+    await click(c.querySelector('.add-agent'));
+    expect(c.querySelector('[name="box"]')).toBeNull();
+    await submit(c);
     await click(c.querySelector('[data-agent="a_b"] .act-edit'));
-    expect(c.querySelector('.ad-setup')).not.toBeNull();
-    expect(box(c)).toBeNull();
+    expect(c.querySelector('[name="box"]')).toBeNull();
+    await submit(c);
+    const saves = [...sent(s, 'POST /agents'), ...sent(s, 'PUT /agents/a_b')];
+    expect(saves).toHaveLength(2);
+    for (const x of saves) expect(x.body).not.toHaveProperty('box');
   });
 });
 

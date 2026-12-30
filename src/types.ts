@@ -495,21 +495,14 @@ export interface AgentFields {
   // Where its edits land: direct or copy (0.6.15, data/agentMode.ts).
   // POST /api/v0/agents requires it. On PUT, absent keeps the stored one.
   mode?: WorkspaceMode;
-  // none: it asks to run with no box where its edits land in the folder. Its
-  // key decides, as each turn starts. asker (0.7.6): in the box when whoever asks
-  // it is, and as none when they are not. '' on PUT takes the ask back, and
-  // absent keeps the stored one; absent on POST, its turns run in the box.
-  box?: AgentBox;
-  // Whose setup its turns use (0.7.1, data/agentHome.ts): person, the
-  // person's own (the default), or agent, a home of its own. Sent on POST
-  // only: a PUT that changes it gets 400.
-  home?: AgentHome;
 }
-
-export type AgentBox = 'none' | 'asker' | '';
 
 // An agent's home: the person's own setup, or the agent's own.
 export type AgentHome = 'person' | 'agent';
+
+// Which login its turns use: the tool's own on the machine, one kept in the
+// agent's home there, or none, on a key.
+export type AgentLogin = 'machine' | 'home' | 'none';
 
 // A saved agent, from GET /api/v0/agents. A turn names it by id.
 export interface SavedAgent extends Omit<AgentFields, 'mode'> {
@@ -517,6 +510,15 @@ export interface SavedAgent extends Omit<AgentFields, 'mode'> {
   // modes: it works in its workspace's mode.
   mode?: WorkspaceMode | '';
   id: string;
+  // Whether it asks to run with no box, or (asker, 0.7.6) with the box of whoever
+  // asks it. Read-only here, as home and login are: AgentBus decides all three, and
+  // a PUT that leaves out box and home keeps what the agent has.
+  box?: 'none' | 'asker' | '';
+  // Whose setup its turns use (0.7.1, data/agentHome.ts): person, the
+  // person's own, or agent, a home of its own.
+  home?: AgentHome;
+  // Absent on an agent whose home is the person's, or saved before 0.7.8.
+  login?: AgentLogin;
   created?: string;
   updated?: string;
   // The package it was made from, once, read-only (DESIGN_packages 6.2).

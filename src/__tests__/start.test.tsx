@@ -1897,7 +1897,7 @@ describe('Agents', () => {
     expect((form().querySelector('input[name="name"]') as HTMLInputElement).value).toBe('Codex 2');
     await submitForm(form());
     const post = svc.reqs.find((q) => q.path === '/api/v0/agents' && q.method === 'POST');
-    expect(post?.body).toEqual({ name: 'Codex 2', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(post?.body).toEqual({ name: 'Codex 2', harness: 'codex', access: 'subscription', mode: 'direct' });
     r.unmount();
   });
 
@@ -1924,7 +1924,6 @@ describe('Agents', () => {
       access: 'openrouter',
       model: 'qwen/qwen3-coder:free',
       mode: 'direct',
-      home: 'person',
     });
     // The form closes, and the new agent is a row of the Agents column, with
     // no session yet.

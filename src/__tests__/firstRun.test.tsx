@@ -58,14 +58,14 @@ describe('a plan agent before the machine has reported', () => {
     const m = machine({ reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'no' }] });
     const { container } = await dialog([m]);
     await flush();
-    expect(said(container)).toBe('Sign in to Claude Code on mac.');
+    expect(said(container)).toBe('Log in to Claude Code on mac.');
   });
 
   it('identifies an offline signed-in machine instead of saying signed in', async () => {
     const m = machine({ online: false, reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'yes' }] });
     const { container } = await dialog([m]);
     await flush();
-    expect(said(container)).toBe('Bring mac online, or sign in to Claude Code on another machine.');
+    expect(said(container)).toBe('Bring mac online, or log in to Claude Code on another machine.');
   });
 
   it('keeps an online machine with an uncheckable login as cannot check', async () => {
@@ -73,14 +73,14 @@ describe('a plan agent before the machine has reported', () => {
     const unknown = machine({ id: 'r2', name: 'linux', reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'unknown', reason: 'no_status_command' }] });
     const { container } = await dialog([off, unknown]);
     await flush();
-    expect(said(container)).toMatch(/^Can't check Claude Code's sign-in on (mac|linux)\.$/);
+    expect(said(container)).toMatch(/^Can't check Claude Code's login on (mac|linux)\.$/);
   });
 
-  it("gives no sign-in advice when the tool's sign-in can't be checked", async () => {
+  it("gives no login advice when the tool's login can't be checked", async () => {
     const m = machine({ reported_at: '2026-12-07T10:00:00Z', harnesses: [{ name: 'claude', found: true, login: 'unknown', reason: 'no_status_command' }] });
     const { container } = await dialog([m]);
     await flush();
-    expect(said(container)).toMatch(/^Can't check Claude Code's sign-in on (mac|linux)\.$/);
+    expect(said(container)).toMatch(/^Can't check Claude Code's login on (mac|linux)\.$/);
   });
 
   it('decides not reported in one place, from the API', () => {
@@ -99,7 +99,7 @@ describe('a plan agent before the machine has reported', () => {
     expect(ownSignIn('claude', [off, m])?.checking).toEqual([]);
     const { container } = await dialog([off, m]);
     await flush();
-    expect(said(container)).toMatch(/^Can't check Claude Code's sign-in on (mac|linux)\.$/);
+    expect(said(container)).toMatch(/^Can't check Claude Code's login on (mac|linux)\.$/);
   });
 });
 
@@ -122,7 +122,7 @@ describe('an agent whose access uses no login', () => {
     const { container } = await dialog([m], [OPENCODE], agent);
     await flush();
     expect(container.querySelector('.sign-in-fault')).toBeNull();
-    expect(container.textContent).not.toContain('Sign in to');
+    expect(container.textContent).not.toContain('Log in to');
   });
 
   it('shows nothing to sign in to for an OpenCode agent on a key', async () => {

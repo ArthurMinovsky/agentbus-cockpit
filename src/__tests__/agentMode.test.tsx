@@ -42,7 +42,6 @@ const submit = async () =>
 const PACKAGE = (mode?: string): AgentPackage => ({ kind: 'agent', package: 'worker', version: 1, title: 'Worker', spec: { name: 'Worker', harness: 'claude', access: 'subscription', mode } });
 const noMode = () => {
   const form = document.querySelector('.agent-form')!;
-  expect(form.querySelector('.ad-setup')).not.toBeNull();
   expect(form.querySelector('[data-mode], [aria-label="Mode"]')).toBeNull();
   expect([...form.querySelectorAll('.ad-setup *')].map((x) => x.textContent)).not.toContain('Mode');
 };
@@ -66,7 +65,8 @@ describe('the agent form asks for no mode', () => {
     await choose(document, 'from', 'package:worker');
     await flush();
     noMode();
-    expect(!!document.querySelector('.agent-form [name="box"]')).toBe(want !== 'copy');
+    // Only one that works in the folder itself has a line to say so.
+    expect(!!document.querySelector('.agent-form .ad-setup')).toBe(want === 'direct');
     await submit();
     expect(createAgent.mock.calls[0][0]).toMatchObject({ from: { package: 'worker' }, mode: want });
   });

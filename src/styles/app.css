@@ -886,12 +886,6 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .agent-key > .ad-role-row { min-height: 2rem; }
 .may-list { display: flex; flex-direction: column; gap: 0.375rem; margin-top: 0.25rem; }
 .may-row { display: flex; align-items: center; min-height: 1.5rem; flex-wrap: wrap; }
-.nd-field > .box-row { margin-top: 0.4375rem; }
-/* Setup: three choices under one name, each with its own small name beside it. */
-.ad-setup > .under { flex-direction: row; align-items: center; gap: 0.5rem; }
-.ad-setup > .under > span:first-child { flex: none; width: 3rem; font-size: var(--fs-s); font-weight: 400; color: var(--ink2); }
-.ad-setup > .under > .ad-fixed { font-size: var(--fs-s); color: var(--ink2); }
-.ad-setup > .under > .nd-seg { align-self: center; }
 .may-row .key-except { flex: 1 0 100%; padding-left: 2.3rem; font-size: var(--fs-xs); color: var(--ink3); }
 .new-dialog .nd-field > .key-also { margin-top: 0.375rem; }
 /* Their fields scroll between the title and the buttons, which stay in view.

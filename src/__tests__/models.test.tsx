@@ -108,7 +108,7 @@ describe('The agent form and the list of models', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
   });
 
   it("leaves a model of one harness's own sign-in or API key behind when the harness changes, and keeps one of OpenRouter", async () => {
@@ -146,7 +146,7 @@ describe('The agent form and the list of models', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
     unmount();
   });
 
@@ -233,24 +233,23 @@ describe('The agent form choices', () => {
     await choose(container, 'from', 'harness:codex');
     await flush();
     expect(selectIn(container, 'from')!.value).toBe('harness:codex');
-    const fields = [...container.querySelectorAll('.ad-set :is(label, .nd-field, .under)')].filter((f) => f.querySelector('.nd-seg'));
-    expect(fields.length).toBeGreaterThan(1);
-    for (const f of fields) {
-      await click(f.querySelector(':scope > span'));
-      const note = f.querySelector('.nd-note');
-      if (note) await click(note);
-    }
+    // Every field's heading, and its note.
+    const pressAll = async () => {
+      const fields = [...container.querySelectorAll('.ad-set :is(label, .nd-field, .under)')];
+      expect(fields.length).toBeGreaterThan(1);
+      for (const f of fields) {
+        for (const x of [f.querySelector(':scope > span'), f.querySelector('.nd-note')]) if (x) await click(x);
+      }
+    };
+    await pressAll();
     expect(selectIn(container, 'from')!.value).toBe('harness:codex');
     // Access: with the second option chosen, its heading and note keep it.
     await choose(container, 'from', 'harness:claude');
     await flush();
     await click(container.querySelector('[data-access="openrouter"]'));
     await flush();
-    for (const f of fields) {
-      await click(f.querySelector(':scope > span'));
-      const note = f.querySelector('.nd-note');
-      if (note) await click(note);
-    }
+    expect(container.querySelector('.ad-access > span')).not.toBeNull();
+    await pressAll();
     expect(on('access')).toEqual(['openrouter']);
     // A <label> around the options would name the first one by its whole text.
     for (const b of container.querySelectorAll('[data-access]')) expect((b as HTMLButtonElement).labels?.length ?? 0).toBe(0);
@@ -339,7 +338,6 @@ describe('OpenRouter model picker', () => {
       access: 'openrouter',
       model: 'x-ai/grok-4.7',
       mode: 'direct',
-      home: 'person',
     });
   });
 
@@ -369,7 +367,7 @@ describe('OpenRouter model picker', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({ access: 'openrouter', model: 'qwen/qwen3-coder:free', mode: 'direct', home: 'person' }));
+    expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({ access: 'openrouter', model: 'qwen/qwen3-coder:free', mode: 'direct' }));
   });
 
   it('says when the catalogue is empty, and leaves an API-key model as a fixed list', async () => {

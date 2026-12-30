@@ -175,7 +175,7 @@ describe('New agent', () => {
     // choice, so it has no name: only what is wrong with it shows.
     expect(fieldNames()).toEqual(['From', 'Name', '', 'Model (optional)', 'Description (optional)', 'Setup']);
     expect(document.querySelector('.new-dialog h3')).toBeNull();
-    expect(document.querySelector('.ad-access')!.textContent).toBe('Sign in to Claude Code on mac.');
+    expect(document.querySelector('.ad-access')!.textContent).toBe('Log in to Claude Code on mac.');
     expect(document.querySelector('.ad-access [data-access]')).toBeNull();
     r.unmount();
   });

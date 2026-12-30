@@ -39,7 +39,7 @@ describe('Role file in New agent', () => {
     expect(field('description').value).toBe('Checks changes: scope and tests.');
     expect(model.value).toBe('opus');
     await click(document.querySelector('.agent-form button[type=submit]'));
-    expect(r.create).toHaveBeenCalledWith({ name: 'Release reviewer', description: 'Checks changes: scope and tests.', mode: 'direct', harness: 'claude', access: 'subscription', home: 'person', model: 'opus' });
+    expect(r.create).toHaveBeenCalledWith({ name: 'Release reviewer', description: 'Checks changes: scope and tests.', mode: 'direct', harness: 'claude', access: 'subscription', model: 'opus' });
     r.unmount();
   });
 

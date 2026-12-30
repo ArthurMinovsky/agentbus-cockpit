@@ -162,7 +162,7 @@ describe('New agent: From', () => {
     expect(selectIn(document, 'from')?.textContent).toBe('Claude Code');
     await submit();
     expect(posts(calls)).toHaveLength(1);
-    expect(posts(calls)[0].body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct' });
   });
 });
 
@@ -184,7 +184,7 @@ describe('New agent from a package', () => {
     await flush();
     await submit();
     expect(posts(calls)).toHaveLength(1);
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, mode: 'direct', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, mode: 'direct' });
   });
 
   it('overrides a package input default when a harness switch clears the model', async () => {
@@ -198,7 +198,7 @@ describe('New agent from a package', () => {
     await click(document.querySelector('.agent-form [data-harness="codex"]'));
     expect(inputValue('model')).toBe('');
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, model: '', mode: 'direct', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, model: '', mode: 'direct' });
   });
 
   it('a field the person changes is sent over the package’s; an input goes in with', async () => {
@@ -213,7 +213,7 @@ describe('New agent from a package', () => {
     });
     await act(async () => (document.querySelector('.agent-form [data-harness="codex"]') as HTMLElement).click());
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, name: 'Lead two', mode: 'direct', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'codex' }, name: 'Lead two', mode: 'direct' });
   });
 
   it('a multi-line role, edited by the person, is sent with its line breaks', async () => {
@@ -230,7 +230,7 @@ describe('New agent from a package', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, description: role, mode: 'direct', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, description: role, mode: 'direct' });
   });
 
   it('the description is held to 16384 bytes, not characters, and says what is left only when it is close', async () => {
@@ -260,17 +260,6 @@ describe('New agent from a package', () => {
     expect(posts(calls)[0].body).toMatchObject({ description: fits });
   });
 
-  it('picking a package keeps the Setup the person chose, and Create sends it', async () => {
-    const { src, calls } = live('ok');
-    await dialog(src);
-    await act(async () => (document.querySelector('.agent-form [data-home="agent"]') as HTMLElement).click());
-    await choose(document, 'from', 'package:test_lead');
-    await flush();
-    expect(picked('home')).toBe('agent');
-    await submit();
-    expect(posts(calls)[0].body).toEqual({ from: { package: 'test_lead' }, with: { harness: 'claude' }, mode: 'direct', home: 'agent' });
-  });
-
   it('back to a harness sends no from', async () => {
     const { src, calls } = live('ok');
     await dialog(src);
@@ -280,7 +269,7 @@ describe('New agent from a package', () => {
     await flush();
     expect(inputValue('name')).toBe('Claude Code');
     await submit();
-    expect(posts(calls)[0].body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(posts(calls)[0].body).toEqual({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct' });
   });
 
   it('holds Create while a newly picked package is still loading, so it never submits the harness alone or the previous package', async () => {
@@ -338,7 +327,7 @@ describe('New agent from a package', () => {
     expect(inputValue('name')).toBe('Test reviewer');
     await submit();
     expect(createAgent).toHaveBeenCalledTimes(1);
-    expect(createAgent).toHaveBeenCalledWith({ from: { package: 'test_reviewer' }, with: { harness: 'claude' }, mode: 'direct', home: 'person' });
+    expect(createAgent).toHaveBeenCalledWith({ from: { package: 'test_reviewer' }, with: { harness: 'claude' }, mode: 'direct' });
   });
 
   it('picking a harness while a package read is in flight re-enables Create and drops the late reply', async () => {
@@ -381,7 +370,7 @@ describe('New agent from a package', () => {
     expect(saveBtn().disabled).toBe(false);
     expect(inputValue('name')).toBe('Claude Code');
     await submit();
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct' });
   });
 
   it('a superseded package read settling first keeps Create held until the newest read finishes or fails', async () => {
@@ -439,7 +428,7 @@ describe('New agent from a package', () => {
     expect(saveBtn().disabled).toBe(false);
     await submit();
     expect(createAgent).toHaveBeenCalledTimes(1);
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct', home: 'person' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Claude Code', harness: 'claude', access: 'subscription', mode: 'direct' });
   });
 });
 

@@ -110,10 +110,6 @@ and links to that key.
 key is sent once and never shown again. An agent on a subscription uses its harness's own login on
 the machine that runs it.
 
-An agent's **Setup** holds two choices. **Runs in a box** is on. It can be turned off, which takes the
-wall away. If the agent's key forbids that, its turns fail.
-**Home** says whose setup its turns use: yours, or the agent's own.
-
 The agent form is one flat list. **From** (a harness or a package) fills in the name. A missing model
 key is pasted right under **Access**, and is kept in Keys. **Its key may** says what the agent may do:
 four switches, or **Lines** for the lines themselves.
