@@ -23,7 +23,9 @@ interface HowTo {
 // key.
 export interface PackageNeeds {
   secret?: HowTo;
-  runner?: (HowTo & { name: string })[];
+  // A machine's: a thing by name, with the versions that will do when only some
+  // will, or an operating system, as Go names it.
+  runner?: (HowTo & { name?: string; version?: string; os?: string })[];
   policy?: KeyPolicy;
 }
 
@@ -32,9 +34,13 @@ export interface Need extends HowTo {
   title: string;
 }
 
+const OS_WORD: Record<string, string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' };
+const runnerTitle = (r: { name?: string; version?: string; os?: string }) =>
+  r.name ? [r.name, r.version].filter(Boolean).join(' ') : r.os ? (OS_WORD[r.os] ?? r.os) : 'A machine';
+
 export const needsOf = (n: PackageNeeds | undefined): Need[] => [
   ...(n?.secret ? [{ title: 'Token', ...n.secret }] : []),
-  ...(n?.runner ?? []).map((r) => ({ title: r.name, ...r })),
+  ...(n?.runner ?? []).map((r) => ({ title: runnerTitle(r), ...r })),
 ];
 
 // The kinds Add can make, in Library's order.
